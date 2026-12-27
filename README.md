@@ -33,6 +33,10 @@ blood test
 # Build release binary
 blood build --release -o build/StillBlood
 
+# Or package a signed macOS .app bundle with the StillBlood icon
+./scripts/build-macos.sh
+open build/StillBlood.app
+
 # Run against a Navidrome server
 ./build/StillBlood
 
