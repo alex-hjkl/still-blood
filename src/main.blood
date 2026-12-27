@@ -38,20 +38,25 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
     let player = mpv.Player.open(config) catch { _ => { std.sys.Stdio.eprintln("Unable to open libmpv"); return 3 } }
     defer mpv.Player.close(move player)
     let transport = Transport {}
-    s.rows = ((s.prefs.height - 198.0) / 36.0).to_u64()
+    let light = false
+    s.rows = std.num.max(1.0, (s.prefs.height - 198.0) / 36.0).to_u64()
     loop {
-        if synchronize(mut s, requests, replies) { w.invalidate() }
+        if synchronize(mut s, mut sh, requests, replies) { w.invalidate() }
         let changed = try { playback(mut s, mut transport, mut player, std.sys.Clock.now())? } catch {
             _ => {
                 s.playing = false
                 s.reload = false
                 s.status = "Playback failed. Press Space to retry."
-                player.stop() catch { _ => {} }
+                player.stop() catch { stop_err => std.sys.Stdio.eprintln("Could not stop libmpv: $stop_err") }
                 transport = Transport {}
                 true
             }
         }
         if changed { w.invalidate() }
+        if light != s.prefs.light {
+            light = s.prefs.light
+            let _ = sh.set_theme(if light { .Light } else { .Dark })
+        }
         let kind = w.step_with(s, mut sh, text, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
         let slice = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 64)

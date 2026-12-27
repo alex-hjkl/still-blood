@@ -6,12 +6,12 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(18.0, 10.0) })
     v.row("player", ui.Box { h: .Fixed(82.0), align: .Center, gap: 9.0, style: bg }) { mut v =>
         let wide = s.prefs.width > 830.0
-        if wide { icon(mut v, "art", "waveform", p.blue, 26.0) }
+        if wide { artwork(mut v, s, s.lib.items[id].cover, p, 44.0) }
         v.col("now", ui.Box { w: .Fixed(if wide { 185.0 } else { 110.0 }), gap: 4.0 }) { mut v =>
             v.text_box("title", if id == 0 { "Nothing playing" } else { s.lib.items[id].title }, .Fill, .Hug, font(mut v, p.ink, 14.0, true))
             v.text_box("artist", if id == 0 { "Choose a track" } else { s.lib.items[id].artist }, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
         }
-        if id != 0 { heart(mut v, s, id, p) }
+        if id != 0 { v.on_click(.Reveal); heart(mut v, s, id, p) }
         v.col("transport", ui.Box { gap: 4.0 }) { mut v =>
             v.row("buttons", ui.Box { align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
                 control(mut v, "shuffle", "shuffle", if s.prefs.shuffle { p.blue } else { p.muted }, .Shuffle)
@@ -22,26 +22,15 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
             }
             v.row("progress", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
                 label(mut v, "left", time_text(s.elapsed.to_u64()), p.muted, 11.0)
-                let track = v.style(ui.Style { bg: .Some(p.line), radius: 3.0, clip_children: true })
-                let fill = v.style(ui.Style { bg: .Some(p.blue), radius: 3.0 })
                 let fraction = s.elapsed.to_f32() / std.num.max(1, duration).to_f32()
-                let width = s.prefs.width - (if wide { 568.0 } else { 393.0 }) - (if id == 0 { 0.0 } else { 41.0 })
-                v.row("seek", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
-                    v.rect("level", ui.Box { w: .Fixed(std.num.max(0.0, width * fraction)), h: .Fill, style: fill })
-                }
-                v.on_input() { move ev =>
-                    match ev.kind {
-                        .Down { .. } => ui.Reply.Send(Msg.Scrub(((ev.x - ev.rect.x) / ev.rect.w).to_f64()))
-                        _ => .Pass
-                    }
-                }
+                let width = std.num.max(40.0, s.prefs.width - (if wide { 626.0 } else { 397.0 }) - (if id == 0 { 0.0 } else { 41.0 }))
+                meter(mut v, "seek", width, fraction, p, false)
                 label(mut v, "right", time_text(duration), p.muted, 11.0)
             }
         }
         control(mut v, "mute", if s.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, p.muted, .Mute)
-        if wide { control(mut v, "minus", "minus", p.muted, .Volume(-5)) }
-        label(mut v, "volume", "${s.prefs.volume}%", p.ink, 12.0)
-        if wide { control(mut v, "plus", "plus", p.muted, .Volume(5)) }
+        if wide { meter(mut v, "gain", 88.0, s.prefs.volume.to_f32() / 100.0, p, true) }
+        v.text_box("volume", "${s.prefs.volume}%", .Fixed(39.0), .Hug, font(mut v, p.ink, 12.0, false))
     }
 }
 
@@ -115,7 +104,11 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
             label(mut v, "text", "Remember connection in Keychain", p.ink, 13.0)
         }
         v.on_click(.Remember)
-        v.button("submit", if s.loading { "Connecting…" } else { "Connect" }, .Connect)
+        let submit = v.style(ui.Style { bg: .Some(p.blue), radius: 8.0, hover_bg: .Some(p.blue.with_alpha(0.85)) })
+        v.row("submit", ui.Box { h: .Fixed(40.0), align: .Center, justify: .Center, style: submit }) { mut v =>
+            label(mut v, "title", if s.loading { "Connecting…" } else { "Connect" }, p.panel, 14.0)
+        }
+        v.on_click(.Connect)
         label(mut v, "message", s.status, p.pink, 13.0)
     }
 }
@@ -161,4 +154,20 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         if !s.status.is_empty() { label(mut v, "status", s.status, p.pink, 13.0) }
         player_bar(mut v, s, p)
     }
+}
+
+fn meter(mut v: ui.View<Msg>, key: str, width: f32, fraction: f32, p: Palette, volume: bool) {
+    let track = v.style(ui.Style { bg: .Some(p.line), radius: 3.0, clip_children: true })
+    let fill = v.style(ui.Style { bg: .Some(p.blue), radius: 3.0 })
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(18.0), align: .Center }) { mut v =>
+        v.row("track", ui.Box { h: .Fixed(5.0), style: track }) { mut v =>
+            v.rect("level", ui.Box { w: .Fixed(width * std.num.clamp(fraction, 0.0, 1.0)), h: .Fill, style: fill })
+        }
+    }
+    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+        if ev.kind is .Cancel { return .None }
+        if volume { return .Some(.Gain((ev.ratio_x() * 100.0).to_i64())) }
+        if ev.kind is .End { return .Some(.Scrub(ev.ratio_x().to_f64())) }
+        .None
+    })
 }

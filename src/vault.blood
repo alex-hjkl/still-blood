@@ -6,12 +6,12 @@ pub shareable extern service VaultSys {
     fn clear() -> u64 = "still_vault_clear"
 }
 
-pub fn vault_load() -> str needs { VaultSys } {
+pub fn vault_load() -> Option<str> needs { VaultSys } {
     let buf = Vec.filled<u8>(131072, 0)
     let n = VaultSys.load(mut buf)
-    if n == 0 { return "" }
+    if n == 0 { return .None }
     buf.truncate(n)
-    std.text.from_utf8(buf) catch { _ => "" }
+    try { .Some(std.text.from_utf8(buf)?) } catch { std.Malformed => .None }
 }
 
 pub fn vault_save(value: str) -> bool needs { VaultSys } {

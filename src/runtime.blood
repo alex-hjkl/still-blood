@@ -1,17 +1,20 @@
 namespace still
 
-fn synchronize(mut s: State, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
-    needs { VaultSys, std.sys.Fs, std.sys.Env } {
+fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
+    needs { VaultSys, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
     if s.forget {
         let path = "${directory()}/${session_file(s.login)}"
         let removed = try {
             if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
             true
-        } catch { _ => false }
+        } catch { std.sys.IoError => false }
         let cleared = vault_clear()
-        let prefs = s.prefs.clone()
-        s = State { prefs: move prefs }
+        for id in s.covers.keys_view() {
+            if s.covers.lookup(id) is .Some(img) { sh.release_image(img) }
+        }
+        let prefs = s.prefs
+        s = State { prefs }
         if !cleared || !removed { s.status = "Could not remove all saved data." }
         return true
     }
@@ -37,9 +40,23 @@ fn synchronize(mut s: State, jobs: std.sync.Channel<Job>, replies: std.sync.Chan
         let .Ok { value } = replies.try_recv() else { break }
         changed = true
         match move value {
+            .Cover { id, bitmap } => {
+                s.fetching = ""
+                if !s.connected { continue }
+                if s.covers.len() >= 12 {
+                    let oldest = s.covers.keys_view()[0].clone()
+                    if s.covers.shift_remove(oldest) is .Some(img) { sh.release_image(img) }
+                }
+                let img = match move bitmap {
+                    .Some(data) => sh.upload_image(data.pixels, data.w.to_u64(), data.h.to_u64())
+                    .None => ui.ImageId.none()
+                }
+                let _ = s.covers.insert(move id, img)
+            }
             .Progress(n) => s.status = "Indexing $n songs…"
             .Failed => { s.loading = false; s.status = "Connection failed. Check URL, credentials and network." }
             .Liked { id, value, ok } => {
+                if !s.connected { continue }
                 s.pending = ""
                 if ok {
                     if s.lib.ids.lookup("t:$id") is .Some(row) { set_like(mut s, row, value) }
@@ -47,9 +64,10 @@ fn synchronize(mut s: State, jobs: std.sync.Channel<Job>, replies: std.sync.Chan
                 } else { s.status = "Could not save like. Press f to retry." }
             }
             .Loaded(lib) => {
-                let saved = if s.connected { snapshot(s) } else {
-                    std.json.decode<Session>(read_file(session_file(s.login))) catch { _ => Session { section: s.prefs.section } }
-                }
+                let saved = if s.connected { snapshot(s) }
+                    else if read_file(session_file(s.login)) is .Some(raw) {
+                        std.json.decode<Session>(raw) catch { std.json.Bad => Session { section: s.prefs.section } }
+                    } else { Session { section: s.prefs.section } }
                 s.status = ""
                 if !s.connected && s.remember && !vault_save(std.json.encode(s.login)) {
                     s.status = "Could not save login to Keychain."
@@ -61,6 +79,19 @@ fn synchronize(mut s: State, jobs: std.sync.Channel<Job>, replies: std.sync.Chan
                 s.connected = true
                 s.loading = false
             }
+        }
+    }
+    if s.connected && !s.demo && !s.loading && s.fetching.is_empty() {
+        let now = std.sys.Clock.now()
+        for row in [current(s), selected(s)] {
+            let key = s.lib.items[row].cover.clone()
+            if key.is_empty() || s.covers.contains(key) { continue }
+            if key != s.candidate { s.candidate = key.clone(); s.since = now }
+            if now - s.since >= 150000000 {
+                s.fetching = key.clone()
+                let _ = jobs.send(.Cover(move key))
+            }
+            break
         }
     }
     changed

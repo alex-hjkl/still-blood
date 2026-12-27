@@ -7,8 +7,8 @@ struct Account {
     password: str = ""
 }
 
-enum Job { Scan(Account), Like { id: str, value: bool }, Stop }
-enum Update { Loaded(Library), Failed, Liked { id: str, value: bool, ok: bool }, Progress(u64) }
+enum Job { Scan(Account), Cover(str), Like { id: str, value: bool }, Stop }
+enum Update { Loaded(Library), Cover { id: str, bitmap: Option<image.Image> }, Failed, Liked { id: str, value: bool, ok: bool }, Progress(u64) }
 
 fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Library
     needs { http.Client, std.sys.Random } fails { subsonic.Error } {
@@ -31,10 +31,10 @@ fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: st
 }
 
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
-    needs { http.Client, std.sys.Random } {
+    needs { http.Client, std.sys.Random, std.sys.Stdio } {
     let account = Account {}
     loop {
-        let job = requests.recv() catch { _ => return }
+        let job = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
         match move job {
             .Stop => return
             .Scan(login) => {
@@ -42,8 +42,28 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                 let result = try {
                     let c = client(account)?
                     Update.Loaded(scan(c, replies, requests)?)
-                } catch { _ => Update.Failed }
+                } catch {
+                    err => {
+                        std.sys.Stdio.eprintln("Library scan failed: $err")
+                        Update.Failed
+                    }
+                }
                 let _ = replies.send(move result)
+            }
+            .Cover(id) => {
+                let bitmap: Option<image.Image> = try {
+                    let c = client(account)?
+                    let body = c.fetch_cover_art(id, .Some(240))?
+                    try { .Some(image.decode(body.data, image.Caps { max_pixels: 1048576 })?) } catch {
+                        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None
+                    }
+                } catch {
+                    err => {
+                        std.sys.Stdio.eprintln("Cover art fetch failed: $err")
+                        .None
+                    }
+                }
+                let _ = replies.send(.Cover { id: move id, bitmap: move bitmap })
             }
             .Like { id, value } => {
                 let ok = try {
@@ -51,7 +71,12 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     let target = subsonic.StarTarget.song(id)
                     if value { c.star(target)? } else { c.unstar(target)? }
                     true
-                } catch { _ => false }
+                } catch {
+                    err => {
+                        std.sys.Stdio.eprintln("Favorite update failed: $err")
+                        false
+                    }
+                }
                 let _ = replies.send(.Liked { id: move id, value, ok })
             }
         }

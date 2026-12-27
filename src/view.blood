@@ -1,6 +1,5 @@
 namespace still
 
-@derive(Copy)
 struct Palette {
     base: ui.Color
     panel: ui.Color
@@ -27,7 +26,8 @@ fn font(mut v: ui.View<Msg>, c: ui.Color, pt: f32, bold: bool) -> ui.StyleId {
 }
 
 fn label(mut v: ui.View<Msg>, key: str, value: str, color: ui.Color, size: f32) {
-    v.text(key, value, font(mut v, color, size, false))
+    let width = v.measure_text(value, ui.Font.sized(size, ui.FACE_REGULAR)) + 4.0
+    v.text_box(key, value, .Fixed(width), .Hug, font(mut v, color, size, false))
 }
 
 fn icon(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, size: f32) {
@@ -110,7 +110,7 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
         }
         v.text_box("name", s.lib.items[id].title, .Fill, .Hug, font(mut v, c, 14.0, active))
         if track {
-            if side == 0 && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
+            if side == 0 && s.parents.is_empty() && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
                 v.text_box("by", s.lib.items[id].artist, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
             }
             heart(mut v, s, id, p)
@@ -130,6 +130,9 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
     v.col("column$side", ui.Box { w: width, h: .Fill, style }) { mut v =>
         v.row("title", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 15.0, true))
+            if side == 0 && (page.id == 3 || s.lib.items[page.id].kind == .Folder) {
+                control(mut v, "play", "play.fill", p.blue, .FolderPlay)
+            }
             label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 12.0)
         }
         if count == 0 { label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0) }
@@ -139,11 +142,11 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
     }
 }
 
-fn details(mut v: ui.View<Msg>, item: Item, p: Palette) {
+fn details(mut v: ui.View<Msg>, s: State, item: Item, p: Palette) {
     v.col("details", ui.Box { h: .Fill, pad: ui.Insets.all(26.0), gap: 14.0 }) { mut v =>
-        let tile = v.style(ui.Style { bg: .Some(p.select), radius: 14.0 })
+        let tile = v.style(ui.Style { bg: .Some(p.select), radius: 14.0, clip_children: true })
         v.row("tile", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0), align: .Center, justify: .Center, style: tile }) { mut v =>
-            icon(mut v, "art", "waveform", p.blue, 42.0)
+            artwork(mut v, s, item.cover, p, 96.0)
         }
         v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 21.0, true))
         v.text_box("artist", item.artist, .Fill, .Hug, font(mut v, p.blue, 15.0, false))
@@ -165,7 +168,15 @@ fn columns(mut v: ui.View<Msg>, s: State, p: Palette) {
     let id = selected(s)
     if id != 0 && s.prefs.width >= 725.0 {
         v.rect("right", divider)
-        if s.lib.items[id].kind == .Track { details(mut v, s.lib.items[id], p) }
+        if s.lib.items[id].kind == .Track { details(mut v, s, s.lib.items[id], p) }
         else { column(mut v, s, p, Page { id }, 1) }
+    }
+}
+
+fn artwork(mut v: ui.View<Msg>, s: State, key: str, p: Palette, size: f32) {
+    if s.covers.lookup(key) is .Some(id) && !id.is_none() {
+        v.image("cover", ui.Size { w: size, h: size }, id)
+    } else {
+        icon(mut v, "art", "waveform", p.blue, size * 0.48)
     }
 }

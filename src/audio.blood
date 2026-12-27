@@ -1,5 +1,6 @@
 namespace still
 
+@derive(Copy)
 struct Deck {
     priv current: Option<mpv.EntryId> = .None
     priv prepared: Option<mpv.EntryId> = .None

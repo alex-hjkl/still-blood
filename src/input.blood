@@ -3,7 +3,7 @@ namespace still
 enum Msg {
     Step(i64), Edge(bool), G, Back, Open(bool), Section(u64), Pick(Page), Wheel(f32),
     Find, Query(str), Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
-    Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), Scrub(f64),
+    Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), Scrub(f64), Gain(i64),
     Url(str), User(str), Password(str), Remember, Connect, Forget
 }
 
@@ -37,17 +37,21 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Left, plain, .Seek(-10.0))
     v.key(.Right, plain, .Seek(10.0))
     v.key(.Char { ch: 'h' }, shift, .Seek(-10.0))
+    v.key(.Char { ch: 'H' }, shift, .Seek(-10.0))
     v.key(.Char { ch: 'l' }, shift, .Seek(10.0))
+    v.key(.Char { ch: 'L' }, shift, .Seek(10.0))
     v.key(.Char { ch: '[' }, plain, .Skip(-1))
     v.key(.Char { ch: ']' }, plain, .Skip(1))
     v.key(.Char { ch: '-' }, plain, .Volume(-5))
     v.key(.Char { ch: '=' }, plain, .Volume(5))
     v.key(.Char { ch: '=' }, shift, .Volume(5))
     v.key(.Char { ch: '+' }, plain, .Volume(5))
+    v.key(.Char { ch: '+' }, shift, .Volume(5))
     v.key(.Char { ch: 's' }, plain, .Shuffle)
     v.key(.Char { ch: 'm' }, plain, .Mute)
     v.key(.Char { ch: 'f' }, plain, .Like(0))
     v.key(.Char { ch: 'f' }, shift, .Like(0))
+    v.key(.Char { ch: 'F' }, shift, .Like(0))
     if s.help { return }
     v.key(.Char { ch: '/' }, plain, .Find)
     v.key(.Enter, plain, .Open(false))
@@ -59,6 +63,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.End, plain, .Edge(true))
     v.key(.Char { ch: 'g' }, plain, .G)
     v.key(.Char { ch: 'g' }, shift, .Edge(true))
+    v.key(.Char { ch: 'G' }, shift, .Edge(true))
     let page = s.rows.to_i64()
     v.key(.Char { ch: 'd' }, ctrl, .Step(page / 2))
     v.key(.Char { ch: 'u' }, ctrl, .Step(-page / 2))
@@ -74,7 +79,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
 
 fn step(mut s: State, delta: i64) {
     if s.help {
-        s.help_top = std.num.clamp(s.help_top.to_i64() + delta, 0, 12).to_u64()
+        s.help_top = std.num.clamp(s.help_top.to_i64() + delta, 0, std.num.max(0, 21 - s.rows.to_i64())).to_u64()
     } else { adjust(mut s, s.page.pos.to_i64() + delta) }
 }
 
@@ -135,16 +140,39 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             let target = if id != 0 { id } else if current(s) != 0 || s.help { current(s) } else { selected(s) }
             toggle_like(mut s, target)
         }
+        .Gain(n) => { s.muted = false; s.prefs.volume = n }
+        .Reveal => {
+            let id = current(s)
+            if id != 0 {
+                section(mut s, 2)
+                adjust(mut s, locate(s.lib.items[2].children, id).to_i64())
+                cmds.focus(ui.Id.none())
+            }
+        }
+        .FolderPlay => {
+            let songs: Vec<u64> = []
+            collect(s.lib, s.page.id, mut songs)
+            if !songs.is_empty() {
+                let first = songs[0]
+                s.queue = move songs
+                reorder(mut s, first)
+                start(mut s)
+            }
+        }
         .Volume(delta) => { s.muted = false; s.prefs.volume = std.num.clamp(s.prefs.volume + delta, 0, 100) }
         .Mute => s.muted = !s.muted
         .Seek(delta) => {
-            let duration = s.lib.items[current(s)].seconds.to_f64()
-            s.elapsed = std.num.clamp(s.elapsed + delta, 0.0, duration)
-            s.seek = true
+            if current(s) != 0 {
+                let duration = s.lib.items[current(s)].seconds.to_f64()
+                s.elapsed = std.num.clamp(s.elapsed + delta, 0.0, duration)
+                s.seek = true
+            }
         }
         .Scrub(fraction) => {
-            s.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
-            s.seek = true
+            if current(s) != 0 {
+                s.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
+                s.seek = true
+            }
         }
         .Url(value) => s.login.url = move value
         .User(value) => s.login.user = move value

@@ -3,7 +3,7 @@ namespace still
 @derive(Copy)
 struct Page { id: u64 = 0, pos: u64 = 0, top: u64 = 0 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 struct Settings {
     volume: i64 = 70
     shuffle: bool = false
@@ -15,6 +15,10 @@ struct Settings {
 }
 
 struct State {
+    covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
+    fetching: str = ""
+    candidate: str = ""
+    since: u64 = 0
     lib: Library = library()
     prefs: Settings = Settings {}
     login: Account = Account {}
