@@ -45,6 +45,7 @@ struct State {
     cursor: u64 = 0
     playing: bool = false
     elapsed: f64 = 0.0
+    scrub: Option<f64> = .None
     muted: bool = false
     reload: bool = false
     prepare: bool = false
@@ -109,6 +110,7 @@ fn reorder(mut s: State, id: u64) {
 
 fn start(mut s: State) {
     s.elapsed = 0.0
+    s.scrub = .None
     s.playing = true
     s.reload = true
     s.seek = false
@@ -125,7 +127,7 @@ fn open_item(mut s: State, play: bool) {
         return
     }
     let songs: Vec<u64> = []
-    let folder = s.page.id == 3 || s.lib.items[s.page.id].kind == .Folder
+    let folder = s.page.id == FOLDERS || s.lib.items[s.page.id].kind == .Folder
     if track && play && folder { collect(s.lib, s.page.id, mut songs) }
     else if track {
         for row in s.lib.items[s.page.id].children {
@@ -133,7 +135,7 @@ fn open_item(mut s: State, play: bool) {
         }
     } else { collect(s.lib, id, mut songs) }
     if songs.is_empty() { return }
-    let from_start = play && (folder || s.page.id == 4 || s.lib.items[s.page.id].kind == .Album)
+    let from_start = play && (folder || s.page.id == LIKED || s.lib.items[s.page.id].kind == .Album)
     let target = if track && !from_start { id } else { songs[0] }
     s.queue = move songs
     reorder(mut s, target)
@@ -143,10 +145,10 @@ fn open_item(mut s: State, play: bool) {
 fn set_like(mut s: State, id: u64, yes: bool) {
     if s.lib.items[id].liked == yes { return }
     s.lib.items[id].liked = yes
-    if yes { s.lib.items[4].children.push(id) }
+    if yes { s.lib.items[LIKED].children.push(id) }
     else {
-        let i = locate(s.lib.items[4].children, id)
-        let _ = s.lib.items[4].children.try_remove(i)
+        let i = locate(s.lib.items[LIKED].children, id)
+        let _ = s.lib.items[LIKED].children.try_remove(i)
         adjust(mut s, s.page.pos.to_i64())
     }
 }

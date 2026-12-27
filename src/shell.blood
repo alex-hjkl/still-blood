@@ -21,8 +21,9 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
                 if wide { label(mut v, "queue", if id == 0 { "– / –" } else { "${s.cursor+1} / ${s.order.len()}" }, p.muted, 11.0) }
             }
             v.row("progress", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                label(mut v, "left", time_text(s.elapsed.to_u64()), p.muted, 11.0)
-                let fraction = s.elapsed.to_f32() / std.num.max(1, duration).to_f32()
+                let shown = if s.scrub is .Some(f) { f * duration.to_f64() } else { s.elapsed }
+                label(mut v, "left", time_text(shown.to_u64()), p.muted, 11.0)
+                let fraction = shown.to_f32() / std.num.max(1, duration).to_f32()
                 let width = std.num.max(40.0, s.prefs.width - (if wide { 626.0 } else { 397.0 }) - (if id == 0 { 0.0 } else { 41.0 }))
                 meter(mut v, "seek", width, fraction, p, false)
                 label(mut v, "right", time_text(duration), p.muted, 11.0)
@@ -165,9 +166,14 @@ fn meter(mut v: ui.View<Msg>, key: str, width: f32, fraction: f32, p: Palette, v
         }
     }
     v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-        if ev.kind is .Cancel { return .None }
-        if volume { return .Some(.Gain((ev.ratio_x() * 100.0).to_i64())) }
-        if ev.kind is .End { return .Some(.Scrub(ev.ratio_x().to_f64())) }
-        .None
+        if volume {
+            if ev.kind is .Cancel { return .None }
+            return .Some(.Gain((ev.ratio_x() * 100.0).to_i64()))
+        }
+        match ev.kind {
+            .Start | .Move => .Some(.ScrubPreview(.Some(ev.ratio_x().to_f64())))
+            .End => .Some(.Scrub(ev.ratio_x().to_f64()))
+            .Cancel => .Some(.ScrubPreview(.None))
+        }
     })
 }

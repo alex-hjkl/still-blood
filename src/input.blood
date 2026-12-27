@@ -3,7 +3,7 @@ namespace still
 enum Msg {
     Step(i64), Edge(bool), G, Back, Open(bool), Section(u64), Pick(Page), Wheel(f32),
     Find, Query(str), Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
-    Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), Scrub(f64), Gain(i64),
+    Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), ScrubPreview(Option<f64>), Scrub(f64), Gain(i64),
     Url(str), User(str), Password(str), Remember, Connect, Forget
 }
 
@@ -144,8 +144,8 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Reveal => {
             let id = current(s)
             if id != 0 {
-                section(mut s, 2)
-                adjust(mut s, locate(s.lib.items[2].children, id).to_i64())
+                section(mut s, SONGS)
+                adjust(mut s, locate(s.lib.items[SONGS].children, id).to_i64())
                 cmds.focus(ui.Id.none())
             }
         }
@@ -168,7 +168,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 s.seek = true
             }
         }
+        .ScrubPreview(value) => {
+            s.scrub = if current(s) != 0 { value } else { .None }
+        }
         .Scrub(fraction) => {
+            s.scrub = .None
             if current(s) != 0 {
                 s.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
                 s.seek = true

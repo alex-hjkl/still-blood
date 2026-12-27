@@ -10,11 +10,12 @@ struct Account {
 enum Job { Scan(Account), Cover(str), Like { id: str, value: bool }, Stop }
 enum Update { Loaded(Library), Cover { id: str, bitmap: Option<image.Image> }, Failed, Liked { id: str, value: bool, ok: bool }, Progress(u64) }
 
-fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Library
+fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
     needs { http.Client, std.sys.Random } fails { subsonic.Error } {
     let lib = library()
     let offset = 0u64
     loop {
+        if requests.len() > 0 { return .None }
         let page = client.search3("", subsonic.SearchOptions {
             song_count: .Some(500), song_offset: .Some(offset),
             artist_count: .Some(0), album_count: .Some(0)
@@ -24,10 +25,11 @@ fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: st
         for song in page.songs { add_song(mut lib, song) }
         offset += page.songs.len()
         let _ = replies.send(.Progress(offset))
-        if requests.len() > 0 || count == lib.items.len() { break }
+        if requests.len() > 0 { return .None }
+        if count == lib.items.len() { break }
     }
     finish(mut lib)
-    move lib
+    .Some(move lib)
 }
 
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
@@ -39,16 +41,19 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             .Stop => return
             .Scan(login) => {
                 account = move login
-                let result = try {
+                let result: Option<Update> = try {
                     let c = client(account)?
-                    Update.Loaded(scan(c, replies, requests)?)
+                    match scan(c, replies, requests)? {
+                        .Some(lib) => .Some(Update.Loaded(move lib))
+                        .None => .None
+                    }
                 } catch {
                     err => {
                         std.sys.Stdio.eprintln("Library scan failed: $err")
-                        Update.Failed
+                        .Some(Update.Failed)
                     }
                 }
-                let _ = replies.send(move result)
+                if result is .Some(update) { let _ = replies.send(move update) }
             }
             .Cover(id) => {
                 let bitmap: Option<image.Image> = try {

@@ -1,6 +1,11 @@
 namespace still
 
 const SECTIONS: [str; 6] = ["Artists", "Albums", "Songs", "Folders", "Liked songs", "Search"]
+const ARTISTS: u64 = 0
+const ALBUMS: u64 = 1
+const SONGS: u64 = 2
+const FOLDERS: u64 = 3
+const LIKED: u64 = 4
 const SEARCH: u64 = 5
 
 @derive(Copy, Eq)
@@ -27,6 +32,7 @@ struct Item {
 struct Library {
     items: Vec<Item> = []
     ids: Map<str, u64> = Map.new<str, u64>()
+    real_paths: bool = true
 }
 
 fn library() -> Library {
@@ -51,14 +57,17 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
     let owner = song.display_album_artist ?? artist.clone()
     let album = song.album ?? "Unknown album"
     let year = song.year ?? 0
-    let a = group(mut lib, 0, Item { kind: .Artist, title: owner.clone(), id: "a:$owner" })
+    let a = group(mut lib, ARTISTS, Item { kind: .Artist, title: owner.clone(), id: "a:$owner" })
     let record = song.album_id ?? "$owner/$album"
     let before = lib.items.len()
     let b = group(mut lib, a, Item { kind: .Album, title: album.clone(), artist: owner.clone(), year, id: "b:$record" })
-    if b == before { lib.items[1].children.push(b) }
+    if b == before { lib.items[ALBUMS].children.push(b) }
     let path = song.path ?? ""
+    if !path.is_empty() && !path.starts_with("/") && !path.contains(":/") && !path.contains(":\\") {
+        lib.real_paths = false
+    }
     let parts = path.replace("\\", "/").split("/")
-    let dir = 3u64
+    let dir = FOLDERS
     let folder_path = ""
     for i in 0..(parts.len() - 1) {
         let name = parts[i].clone()
@@ -77,8 +86,8 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
         disc: song.disc_number ?? 0, number: song.track ?? 0,
         seconds: song.duration ?? 0, liked: song.starred.is_some()
     })
-    for parent in [2u64, b, dir] { lib.items[parent].children.push(ix) }
-    if song.starred.is_some() { lib.items[4].children.push(ix) }
+    for parent in [SONGS, b, dir] { lib.items[parent].children.push(ix) }
+    if song.starred.is_some() { lib.items[LIKED].children.push(ix) }
 }
 
 fn compare(a: Item, b: Item, parent: Kind) -> Ordering {
@@ -104,7 +113,7 @@ fn search(mut lib: Library, query: str) {
     let keys = std.text.lower(query.trim()).split(" ")
     let rows: Vec<u64> = []
     if !query.is_empty() {
-        for section in 0..3u64 {
+        for section in ARTISTS..(SONGS + 1) {
             for id in lib.items[section].children {
                 let found = for word in keys {
                     if !lib.items[id].key.contains(word) { break false }
@@ -131,10 +140,10 @@ fn demo_library() -> Library {
             let album_ix = (i * 3 + j) % albums.len()
             for k in 0..(7 + j) {
                 let title_ix = (k + i + j * 3) % titles.len()
-                let n = lib.items[2].children.len()
+                let n = lib.items[SONGS].children.len()
                 add_song(mut lib, subsonic.Song {
                     id: "$n", title: titles[title_ix].clone(), album: .Some(albums[album_ix].clone()), artist: .Some(artists[i].clone()),
-                    path: .Some("Music/${artists[i]}/${albums[album_ix]}/${titles[title_ix]}.flac"), track: .Some(k + 1),
+                    path: .Some("/Music/${artists[i]}/${albums[album_ix]}/${titles[title_ix]}.flac"), track: .Some(k + 1),
                     year: .Some(2013 + j.to_i64() * 2), duration: .Some(151 + n * 37 % 230),
                     suffix: .Some("FLAC"), starred: if n % 17 == 0 { .Some("demo") } else { .None }
                 })

@@ -11,7 +11,7 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
         } catch { std.sys.IoError => false }
         let cleared = vault_clear()
         for id in s.covers.keys_view() {
-            if s.covers.lookup(id) is .Some(img) { sh.release_image(img) }
+            if s.covers.lookup(id) is .Some(img) && !img.is_none() { sh.release_image(img) }
         }
         let prefs = s.prefs
         s = State { prefs }
@@ -45,7 +45,7 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
                 if !s.connected { continue }
                 if s.covers.len() >= 12 {
                     let oldest = s.covers.keys_view()[0].clone()
-                    if s.covers.shift_remove(oldest) is .Some(img) { sh.release_image(img) }
+                    if s.covers.shift_remove(oldest) is .Some(img) && !img.is_none() { sh.release_image(img) }
                 }
                 let img = match move bitmap {
                     .Some(data) => sh.upload_image(data.pixels, data.w.to_u64(), data.h.to_u64())

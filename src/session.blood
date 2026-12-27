@@ -50,7 +50,7 @@ fn snapshot(s: State) -> Session {
 }
 
 fn restore(mut s: State, saved: Session) {
-    section(mut s, std.num.min(4, saved.section))
+    section(mut s, std.num.min(LIKED, saved.section))
     for i in 0..saved.trail.len() {
         let key = saved.trail[i].clone()
         let id = s.lib.ids.lookup(key) ?? (s.lib.ids.lookup("t:$key") ?? 0)

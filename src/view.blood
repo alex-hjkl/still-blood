@@ -130,10 +130,13 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
     v.col("column$side", ui.Box { w: width, h: .Fill, style }) { mut v =>
         v.row("title", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 15.0, true))
-            if side == 0 && (page.id == 3 || s.lib.items[page.id].kind == .Folder) {
+            if side == 0 && (page.id == FOLDERS || s.lib.items[page.id].kind == .Folder) {
                 control(mut v, "play", "play.fill", p.blue, .FolderPlay)
             }
             label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 12.0)
+        }
+        if side == 0 && page.id == FOLDERS && !s.demo && !s.lib.real_paths && !s.lib.items[SONGS].children.is_empty() {
+            v.text_box("realpath", "Enable Report Real Path for StillBlood in Navidrome → Players, then press r.", .Fill, .Hug, font(mut v, p.muted, 12.0, false))
         }
         if count == 0 { label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0) }
         for i in page.top..std.num.min(count, page.top + s.rows) {
