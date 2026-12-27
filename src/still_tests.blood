@@ -572,3 +572,21 @@ test "remembered login publishes cached songs before background refresh" {
         assert second.items[SONGS].children.is_empty()
     }
 }
+
+test "Russian navigation keys stay text in search" {
+    let s = demo_state()
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch: 'о' } }, draw, on)
+    assert s.nav.page.pos == 1
+    let artist = selected(s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'д' } }, draw, on)
+    assert s.nav.page.id == artist
+    w.input_with(mut s, .Key { key: .Char { ch: 'р' } }, draw, on)
+    assert s.nav.page.id == ARTISTS
+    w.input_with(mut s, .Key { key: .Char { ch: '/' } }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch: 'о' } }, draw, on)
+    assert s.nav.query == "о"
+}

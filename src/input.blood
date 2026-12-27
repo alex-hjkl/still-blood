@@ -7,20 +7,27 @@ enum Msg {
     Url(str), User(str), Password(ui.FieldChange), Remember, Connect, Forget
 }
 
+// Blood reports the typed character for printable keys. Register both layouts
+// only where the corresponding shortcut is active.
+fn shortcut(mut v: ui.View<Msg>, latin: u32, russian: u32, mods: ui.Mods, move action: Msg) {
+    v.key(.Char { ch: latin }, mods, action.clone())
+    v.key(.Char { ch: russian }, mods, move action)
+}
+
 fn keys(s: State, mut v: ui.View<Msg>) {
     let cmd = ui.Mods { cmd: true }
     let shift = ui.Mods { shift: true }
     let ctrl = ui.Mods { ctrl: true }
     let plain = ui.Mods {}
-    v.key(.Char { ch: 'q' }, cmd, .Quit)
+    shortcut(mut v, 'q', 'й', cmd, .Quit)
     if !s.connection.connected {
         v.key(.Enter, plain, .Connect)
         v.key(.Escape, plain, .ClearStatus)
         return
     }
     v.key(.Escape, plain, .Escape)
-    v.key(.Char { ch: 'b' }, cmd, .Compact)
-    v.key(.Char { ch: 'f' }, cmd, .Find)
+    shortcut(mut v, 'b', 'и', cmd, .Compact)
+    shortcut(mut v, 'f', 'а', cmd, .Find)
     for i in 0..5u64 { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Section(i)) }
     if s.nav.editing {
         v.key(.Enter, plain, .Done)
@@ -32,50 +39,50 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '/' }, shift, .Help)
     v.key(.Up, plain, .Step(-1))
     v.key(.Down, plain, .Step(1))
-    v.key(.Char { ch: 'j' }, plain, .Step(1))
-    v.key(.Char { ch: 'k' }, plain, .Step(-1))
+    shortcut(mut v, 'j', 'о', plain, .Step(1))
+    shortcut(mut v, 'k', 'л', plain, .Step(-1))
     v.key(.Space, plain, .Play)
     v.key(.Left, plain, .Seek(-10.0))
     v.key(.Right, plain, .Seek(10.0))
-    v.key(.Char { ch: 'h' }, shift, .Seek(-10.0))
-    v.key(.Char { ch: 'H' }, shift, .Seek(-10.0))
-    v.key(.Char { ch: 'l' }, shift, .Seek(10.0))
-    v.key(.Char { ch: 'L' }, shift, .Seek(10.0))
-    v.key(.Char { ch: '[' }, plain, .Skip(-1))
-    v.key(.Char { ch: ']' }, plain, .Skip(1))
+    shortcut(mut v, 'h', 'р', shift, .Seek(-10.0))
+    shortcut(mut v, 'H', 'Р', shift, .Seek(-10.0))
+    shortcut(mut v, 'l', 'д', shift, .Seek(10.0))
+    shortcut(mut v, 'L', 'Д', shift, .Seek(10.0))
+    shortcut(mut v, '[', 'х', plain, .Skip(-1))
+    shortcut(mut v, ']', 'ъ', plain, .Skip(1))
     v.key(.Char { ch: '-' }, plain, .Volume(-5))
     v.key(.Char { ch: '=' }, plain, .Volume(5))
     v.key(.Char { ch: '=' }, shift, .Volume(5))
     v.key(.Char { ch: '+' }, plain, .Volume(5))
     v.key(.Char { ch: '+' }, shift, .Volume(5))
-    v.key(.Char { ch: 's' }, plain, .Shuffle)
-    v.key(.Char { ch: 'm' }, plain, .Mute)
-    v.key(.Char { ch: 'f' }, plain, .Like(0))
-    v.key(.Char { ch: 'f' }, shift, .Like(0))
-    v.key(.Char { ch: 'F' }, shift, .Like(0))
+    shortcut(mut v, 's', 'ы', plain, .Shuffle)
+    shortcut(mut v, 'm', 'ь', plain, .Mute)
+    shortcut(mut v, 'f', 'а', plain, .Like(0))
+    shortcut(mut v, 'f', 'а', shift, .Like(0))
+    shortcut(mut v, 'F', 'А', shift, .Like(0))
     if s.nav.help { return }
     v.key(.Char { ch: '/' }, plain, .Find)
     v.key(.Enter, plain, .Open(false))
     v.key(.Enter, shift, .Open(true))
     v.key(.Backspace, plain, .Back)
-    v.key(.Char { ch: 'h' }, plain, .Back)
-    v.key(.Char { ch: 'l' }, plain, .Open(false))
+    shortcut(mut v, 'h', 'р', plain, .Back)
+    shortcut(mut v, 'l', 'д', plain, .Open(false))
     v.key(.Home, plain, .Edge(false))
     v.key(.End, plain, .Edge(true))
-    v.key(.Char { ch: 'g' }, plain, .G)
-    v.key(.Char { ch: 'g' }, shift, .Edge(true))
-    v.key(.Char { ch: 'G' }, shift, .Edge(true))
+    shortcut(mut v, 'g', 'п', plain, .G)
+    shortcut(mut v, 'g', 'п', shift, .Edge(true))
+    shortcut(mut v, 'G', 'П', shift, .Edge(true))
     let page = s.nav.rows.to_i64()
-    v.key(.Char { ch: 'd' }, ctrl, .Step(page / 2))
-    v.key(.Char { ch: 'u' }, ctrl, .Step(-page / 2))
-    v.key(.Char { ch: 'f' }, ctrl, .Step(page))
-    v.key(.Char { ch: 'b' }, ctrl, .Step(-page))
+    shortcut(mut v, 'd', 'в', ctrl, .Step(page / 2))
+    shortcut(mut v, 'u', 'г', ctrl, .Step(-page / 2))
+    shortcut(mut v, 'f', 'а', ctrl, .Step(page))
+    shortcut(mut v, 'b', 'и', ctrl, .Step(-page))
     v.key(.PageDown, plain, .Step(page))
     v.key(.PageUp, plain, .Step(-page))
     v.key(.Tab, plain, .Section((s.prefs.section + 1) % 5))
     v.key(.Tab, shift, .Section((s.prefs.section + 4) % 5))
-    v.key(.Char { ch: 'r' }, plain, .Refresh)
-    v.key(.Char { ch: 'e' }, plain, .Step(page))
+    shortcut(mut v, 'r', 'к', plain, .Refresh)
+    shortcut(mut v, 'e', 'у', plain, .Step(page))
 }
 
 fn step(mut s: State, delta: i64) {

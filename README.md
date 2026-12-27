@@ -53,6 +53,8 @@ On first launch (outside `--demo`), enter your Navidrome URL, username, and pass
 
 ## Keyboard Controls
 
+Letter shortcuts and the previous/next keys also work at their usual physical positions on the Russian keyboard layout. While editing search or login fields, unmodified letters enter text.
+
 | Shortcut | Action |
 | --- | --- |
 | `j` / `k`, `Up` / `Down` | Move selection down / up |
