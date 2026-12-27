@@ -236,6 +236,17 @@ test "session snapshot and restore" {
     assert session_file(a) != session_file(b)
 }
 
+test "vault saves, loads and clears credentials via CredentialHost" {
+    provide { ui.desktop.CredentialHost.Memory } {
+        assert vault_load() is .None
+        assert vault_clear()
+        assert vault_save("{\"url\":\"https://music.example\",\"user\":\"u\",\"password\":\"p\"}")
+        assert vault_load() == .Some("{\"url\":\"https://music.example\",\"user\":\"u\",\"password\":\"p\"}")
+        assert vault_clear()
+        assert vault_load() is .None
+    }
+}
+
 test "demo playback advances clock and tracks" {
     let s = demo_state()
     dispatch(mut s, .Section(2))

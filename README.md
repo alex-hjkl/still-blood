@@ -99,7 +99,7 @@ Demo mode does not overwrite saved settings or queues.
 - [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art LRU cache, and `libmpv` transport state machine.
 - [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (`load`, `append`, `EndFile` tracking).
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
-- [`src/vault.blood`](src/vault.blood) & [`src/vault.c`](src/vault.c) — macOS Keychain FFI bridge with portable stub fallback.
+- [`src/vault.blood`](src/vault.blood) — Secure credential storage via Blood's `ui.desktop.CredentialHost` (macOS Keychain).
 - [`src/still_tests.blood`](src/still_tests.blood) — Unit and `libmpv` integration tests.
 - [`tests/server.py`](tests/server.py) — Local loopback Subsonic fixture for end-to-end streaming, cover art, and favorite verification.
 

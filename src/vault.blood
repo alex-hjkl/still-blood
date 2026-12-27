@@ -1,24 +1,47 @@
 namespace still
 
-pub shareable extern service VaultSys {
-    fn load(mut out: [u8]) -> u64 = "still_vault_load"
-    fn save(value: [u8]) -> u64 = "still_vault_save"
-    fn clear() -> u64 = "still_vault_clear"
+const VAULT_SERVICE: str = "still-blood"
+const VAULT_ACCOUNT: str = "credentials"
+
+pub fn vault_load() -> Option<str> needs { ui.desktop.CredentialHost } {
+    let bytes: Option<Vec<u8>> = try {
+        .Some(ui.desktop.CredentialHost.get(VAULT_SERVICE, VAULT_ACCOUNT)?)
+    } catch {
+        ui.desktop.CredentialError.NotFound
+        | ui.desktop.CredentialError.AccessDenied
+        | ui.desktop.CredentialError.InvalidKey
+        | ui.desktop.CredentialError.InvalidSecret
+        | ui.desktop.CredentialError.Unsupported
+        | ui.desktop.CredentialError.Failed => .None
+    }
+    let .Some(raw) = move bytes else { return .None }
+    try { .Some(std.text.from_utf8(raw)?) } catch { std.Malformed { .. } => .None }
 }
 
-pub fn vault_load() -> Option<str> needs { VaultSys } {
-    let buf = Vec.filled<u8>(131072, 0)
-    let n = VaultSys.load(mut buf)
-    if n == 0 { return .None }
-    buf.truncate(n)
-    try { .Some(std.text.from_utf8(buf)?) } catch { std.Malformed => .None }
+pub fn vault_save(value: str) -> bool needs { ui.desktop.CredentialHost } {
+    try {
+        ui.desktop.CredentialHost.set(VAULT_SERVICE, VAULT_ACCOUNT, value)?
+        true
+    } catch {
+        ui.desktop.CredentialError.NotFound
+        | ui.desktop.CredentialError.AccessDenied
+        | ui.desktop.CredentialError.InvalidKey
+        | ui.desktop.CredentialError.InvalidSecret
+        | ui.desktop.CredentialError.Unsupported
+        | ui.desktop.CredentialError.Failed => false
+    }
 }
 
-pub fn vault_save(value: str) -> bool needs { VaultSys } {
-    if value.len() > 131072 { return false }
-    VaultSys.save(value) != 0
-}
-
-pub fn vault_clear() -> bool needs { VaultSys } {
-    VaultSys.clear() != 0
+pub fn vault_clear() -> bool needs { ui.desktop.CredentialHost } {
+    try {
+        ui.desktop.CredentialHost.delete(VAULT_SERVICE, VAULT_ACCOUNT)?
+        true
+    } catch {
+        ui.desktop.CredentialError.NotFound => true
+        ui.desktop.CredentialError.AccessDenied
+        | ui.desktop.CredentialError.InvalidKey
+        | ui.desktop.CredentialError.InvalidSecret
+        | ui.desktop.CredentialError.Unsupported
+        | ui.desktop.CredentialError.Failed => false
+    }
 }

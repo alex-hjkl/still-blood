@@ -23,7 +23,7 @@ fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Fs, ui.WindowHost
 }
 
 fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
-    needs { VaultSys, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
+    needs { ui.desktop.CredentialHost, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
     if s.forget {
         let path = "${directory()}/${session_file(s.login)}"
