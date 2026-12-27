@@ -1,0 +1,68 @@
+namespace still
+
+// Persist only metadata used by the index. Rebuild links from rows on read so
+// corrupt or obsolete files cannot inject array indices into the browser.
+@derive(std.Json)
+struct CachedSong {
+    id: str
+    title: str
+    artist: Option<str>
+    album: Option<str>
+    album_id: Option<str>
+    owner: Option<str>
+    path: Option<str>
+    cover: Option<str>
+    suffix: Option<str>
+    rate: Option<u64>
+    disc: Option<u64>
+    number: Option<u64>
+    seconds: Option<u64>
+    year: Option<i64>
+    liked: bool
+}
+
+fn cache_file(login: Account) -> str {
+    "library-v1-${account_key(login)}.jsonl"
+}
+
+fn cache_song(mut data: str, song: subsonic.Song) {
+    let row = CachedSong {
+        id: song.id.clone(), title: song.title.clone(), artist: song.artist.clone(),
+        album: song.album.clone(), album_id: song.album_id.clone(),
+        owner: song.display_album_artist.clone(), path: song.path.clone(),
+        cover: song.cover_art.clone(), suffix: song.suffix.clone(), rate: song.bit_rate,
+        disc: song.disc_number, number: song.track, seconds: song.duration,
+        year: song.year, liked: song.starred.is_some()
+    }
+    data.push(std.json.encode(row))
+    data.push("\n")
+}
+
+fn cached_library(data: str) -> Option<Library> {
+    if !data.ends_with("\n") { return .None }
+    let lib = library()
+    for line in data.lines_views() {
+        let row = std.json.decode<CachedSong>(line) catch { std.json.Bad => return .None }
+        add_song(mut lib, subsonic.Song {
+            id: move row.id, title: move row.title, artist: move row.artist,
+            album: move row.album, album_id: move row.album_id,
+            display_album_artist: move row.owner, path: move row.path,
+            cover_art: move row.cover, suffix: move row.suffix, bit_rate: row.rate,
+            disc_number: row.disc, track: row.number, duration: row.seconds,
+            year: row.year, starred: if row.liked { .Some("cached") } else { .None }
+        })
+    }
+    finish(mut lib)
+    .Some(move lib)
+}
+
+fn read_cache(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError | std.Malformed => .None }
+}
+
+fn cache_path(login: Account) -> str needs { std.sys.Env, std.sys.Fs } {
+    let dir = directory()
+    if dir.is_empty() { return "" }
+    std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError => return "" }
+    "$dir/${cache_file(login)}"
+}

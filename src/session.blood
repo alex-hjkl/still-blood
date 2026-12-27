@@ -13,33 +13,36 @@ struct Session {
 fn directory() -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return "" }
-    if std.os.target_os() == 1u8 { "$home/Library/Application Support/Still Blood" }
+    if std.os.target() is .MacOs { "$home/Library/Application Support/Still Blood" }
     else { "$home/.config/still-blood" }
 }
 
 fn log_path() -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return "" }
-    if std.os.target_os() == 1u8 { "$home/Library/Logs/StillBlood/still.log" }
+    if std.os.target() is .MacOs { "$home/Library/Logs/StillBlood/still.log" }
     else { "$home/.local/state/still-blood/still.log" }
 }
 
+fn account_key(login: Account) -> u64 {
+    std.hash.xxh64("${login.url.len()}:${login.url}${login.user}", 0)
+}
+
 fn session_file(login: Account) -> str {
-    let key = std.hash.xxh64("${login.url.len()}:${login.url}${login.user}", 0)
-    "queue-$key.json"
+    "queue-${account_key(login)}.json"
 }
 
 fn read_file(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     let dir = directory()
     if dir.is_empty() { return .None }
-    try { .Some(std.sys.Fs.read_text("$dir/$name")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+    read_cache("$dir/$name")
 }
 
 fn write_file(name: str, data: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let dir = directory()
     if dir.is_empty() { return }
     std.sys.Fs.make_dir_all(dir)?
-    std.sys.Fs.write_atomic("$dir/$name", data)?
+    private_write("$dir/$name", data)?
 }
 
 fn snapshot(s: State) -> Session {
@@ -99,5 +102,36 @@ fn initialize(mut s: State) needs { std.sys.Env, std.sys.Fs, ui.desktop.Credenti
         s.connection.login = std.json.decode<Account>(raw) catch { std.json.Bad => Account {} }
     }
     s.connection.remember = !s.connection.login.url.is_empty()
+    s.connection.warm = s.connection.remember
     s.connection.connect = s.connection.remember
+}
+
+// Use an owner-only sibling temporary file even on systems with a permissive umask.
+fn private_write(path: str, data: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, 384u32)?
+    std.sys.AtomicFile.write_all(file, data) catch {
+        err => { std.sys.AtomicFile.abort(move file); fail err }
+    }
+    std.sys.AtomicFile.commit(move file)?
+}
+
+@derive(Copy)
+struct Checkpoint {
+    last: u64
+    elapsed: f64 = 0.0
+    track: u64 = 0
+    session: u64 = 0
+}
+
+fn checkpoint(mut mark: Checkpoint, s: State)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    if s.demo || !s.connection.connected || current(s) == 0 { return }
+    let now = std.sys.Clock.now()
+    if now - mark.last < 30000000000 { return }
+    mark.last = now
+    if mark.session == s.connection.session && mark.track == current(s) && mark.elapsed == s.play.elapsed { return }
+    save(s)?
+    mark.track = current(s)
+    mark.elapsed = s.play.elapsed
+    mark.session = s.connection.session
 }

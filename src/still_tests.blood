@@ -377,13 +377,13 @@ test "worker scans library, likes track and decodes cover art over loopback" {
             }
             let url = "http://127.0.0.1:${handle.port()}"
             let api = client(Account { url, user: "demo", password: "secret" }) catch { _ => { assert false; return } }
-            let _ = requests.send(.Scan(api.clone()))
+            let _ = requests.send(.Scan { api: api.clone(), cache: "", warm: false })
             let loaded = false
             loop {
                 let msg = replies.recv() catch { std.sync.ChannelClosed { .. } => break }
                 match move msg {
                     .Progress(_) => {}
-                    .Loaded(lib) => {
+                    .Loaded { lib, .. } => {
                         assert lib.items[SONGS].children.len() == 1
                         assert lib.real_paths
                         loaded = true
@@ -515,4 +515,60 @@ test "refresh stops a missing stream even with a surviving queue" {
     install_library(mut s, move lib, saved)
     assert !s.play.playing && s.play.command == .Stop
     assert s.play.order.len() == 1 && s.play.elapsed == 0.0
+}
+
+test "cached metadata rebuilds the same index and rejects incomplete rows" {
+    let data = ""
+    cache_song(mut data, subsonic.Song {
+        id: "42", title: "Test\nTitle", artist: .Some("A"), album_id: .Some("B"),
+        path: .Some("/Music/42.flac"), duration: .Some(50), starred: .Some("yes")
+    })
+    let .Some(lib) = cached_library(data) else { assert false; return }
+    assert lib.items[SONGS].children.len() == 1 && lib.real_paths
+    let id = lib.items[LIKED].children[0]
+    assert lib.items[id].title == "Test\nTitle" && lib.items[id].seconds == 50
+    assert cached_library("bad\n").is_none()
+    assert cached_library("truncated").is_none()
+}
+
+test "periodic session checkpoint uses an isolated clock and filesystem" {
+    let env = std.sys.EnvMap.from([("HOME", "/test")])?
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Fixed(move env) } {
+        let s = demo_state()
+        s.demo = false
+        section(mut s, SONGS)
+        open_item(mut s, false)
+        s.play.elapsed = 17.0
+        let mark = Checkpoint { last: std.sys.Clock.now() }
+        let name = session_file(s.connection.login)
+        checkpoint(mut mark, s)?
+        assert read_file(name).is_none()
+        std.sys.Clock.Test.advance(std.time.millis(30000))
+        checkpoint(mut mark, s)?
+        let .Some(raw) = read_file(name) else { assert false; return }
+        let saved = std.json.decode<Session>(raw)?
+        assert saved.elapsed == 17.0 && saved.queue.len() == s.play.queue.len()
+    }
+}
+
+test "remembered login publishes cached songs before background refresh" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+        let data = ""
+        cache_song(mut data, subsonic.Song { id: "old", title: "Cached" })
+        private_write("/catalog", data)?
+        http.ClientStubCtrl.on_get("/rest/search3", 200u16, r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[]}}}"#)
+        let api = client(Account { url: "https://music.example", user: "a", password: "p" })?
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let _ = jobs.send(.Scan { api: move api, cache: "/catalog", warm: true })
+        jobs.close()
+        worker(jobs, replies)
+        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+        let updates = std.sync.Channel.into_vec<Update>(move replies)
+        assert updates.len() == 2
+        let .Loaded { lib: first, cached: true } = updates[0] else { assert false; return }
+        assert first.items[SONGS].children.len() == 1
+        let .Loaded { lib: second, cached: false } = updates[1] else { assert false; return }
+        assert second.items[SONGS].children.is_empty()
+    }
 }

@@ -8,46 +8,59 @@ struct Account {
 }
 
 enum Job {
-    Scan(subsonic.Client)
+    Scan { api: subsonic.Client, cache: str, warm: bool }
     Cover(subsonic.Client, u64, str)
     Like { session: u64, api: subsonic.Client, id: str, value: bool }
     Stop
 }
 
 enum Update {
-    Loaded(Library)
+    Loaded { lib: Library, cached: bool }
     Cover { session: u64, id: str, bitmap: Option<image.Image> }
     Failed(str)
     Liked { session: u64, id: str, value: bool, ok: bool }
     Progress(u64)
 }
 
-fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
-    needs { http.Client, std.sys.Random } fails { subsonic.Error } {
+fn scan(client: subsonic.Client, cache: str, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
+    needs { http.Client, std.sys.Random, std.sys.Fs, std.Log } fails { subsonic.Error } {
     let lib = library()
+    let data = ""
     let pages = client.song_pages(subsonic.PageOptions { size: 500 })?
     let count = 0u64
     while requests.len() == 0 {
         let .Some(songs) = pages.next()? else { break }
-        for song in songs { add_song(mut lib, song) }
+        for song in songs {
+            let before = lib.items.len()
+            add_song(mut lib, song)
+            if !cache.is_empty() && lib.items.len() > before { cache_song(mut data, song) }
+        }
         count += songs.len()
         let _ = replies.send(.Progress(count))
     }
     if requests.len() > 0 { return .None }
     finish(mut lib)
+    if !cache.is_empty() {
+        private_write(cache, data) catch { std.sys.IoError => std.Log.warn("library cache write failed", []) }
+    }
     .Some(move lib)
 }
 
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
-    needs { http.Client, std.sys.Random, std.Log } {
+    needs { http.Client, std.sys.Random, std.Log, std.sys.Fs } {
     loop {
         let job = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
         match move job {
             .Stop => return
-            .Scan(c) => {
+            .Scan { api, cache, warm } => {
+                if warm && !cache.is_empty() && read_cache(cache) is .Some(data) {
+                    if cached_library(data) is .Some(lib) {
+                        let _ = replies.send(.Loaded { lib: move lib, cached: true })
+                    }
+                }
                 let result: Option<Update> = try {
-                    match scan(c, replies, requests)? {
-                        .Some(lib) => .Some(Update.Loaded(move lib))
+                    match scan(api, cache, replies, requests)? {
+                        .Some(lib) => .Some(Update.Loaded { lib: move lib, cached: false })
                         .None => .None
                     }
                 } catch {

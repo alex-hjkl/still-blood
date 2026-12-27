@@ -26,9 +26,12 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, cov
     needs { ui.desktop.CredentialHost, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
     if s.connection.forget {
-        let path = "${directory()}/${session_file(s.connection.login)}"
+        let dir = directory()
         let removed = try {
-            if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+            for name in [session_file(s.connection.login), cache_file(s.connection.login)] {
+                let path = "$dir/$name"
+                if !dir.is_empty() && std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+            }
             true
         } catch { std.sys.IoError => false }
         let cleared = vault_clear()
@@ -60,7 +63,9 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, cov
                 return true
             }
         }
-        let _ = jobs.send(.Scan(api.clone()))
+        let cache = if s.connection.remember { cache_path(s.connection.login) } else { "" }
+        let _ = jobs.send(.Scan { api: api.clone(), cache: move cache, warm: s.connection.warm })
+        s.connection.warm = false
         s.connection.api = .Some(move api)
         s.connection.loading = true
         s.status = "Connecting…"
@@ -125,20 +130,21 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                     s.status_error = true
                 }
             }
-            .Loaded(lib) => {
+            .Loaded { lib, cached } => {
                 let saved = if s.connection.connected { snapshot(s) }
                     else if read_file(session_file(s.connection.login)) is .Some(raw) {
                         std.json.decode<Session>(raw) catch { std.json.Bad => Session { section: s.prefs.section } }
                     } else { Session { section: s.prefs.section } }
                 s.status = ""
                 s.status_error = false
-                if !s.connection.connected && s.connection.remember && !vault_save(std.json.encode(s.connection.login)) {
+                if !cached && !s.connection.connected && s.connection.remember && !vault_save(std.json.encode(s.connection.login)) {
                     s.status = "Could not save login to Keychain."
                     s.status_error = true
                 }
                 install_library(mut s, move lib, saved)
                 s.connection.connected = true
-                s.connection.loading = false
+                s.connection.loading = cached
+                if cached { s.status = "Refreshing library…" }
             }
         }
     }
@@ -146,8 +152,12 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
 }
 
 fn install_library(mut s: State, move lib: Library, saved: Session) {
+    let query = s.nav.query.clone()
+    let editing = s.nav.editing
     s.lib = move lib
     restore(mut s, saved)
+    if !query.is_empty() { update_query(mut s, move query) }
+    s.nav.editing = editing
     if current(s) == 0 || s.lib.items[current(s)].id != saved.current {
         s.play.playing = false
         s.play.command = .Stop

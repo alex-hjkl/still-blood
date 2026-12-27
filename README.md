@@ -49,7 +49,7 @@ open build/StillBlood.app
 ./build/StillBlood --silent
 ```
 
-On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials and the account's session file.
+On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials, the account’s session and its library cache.
 
 ## Keyboard Controls
 
@@ -84,12 +84,15 @@ Clicking the now-playing track info in the player bar reveals the playing track 
 
 - **macOS preferences & queues**: `~/Library/Application Support/Still Blood/`
   - `settings.json` — theme, volume, shuffle, sidebar mode, window dimensions, last section
+  - `library-v1-<hash>.jsonl` — local metadata for remembered connections, including server file paths and favorite status. It contains no audio, login credentials or stream URLs.
   - `queue-<hash>.json` — saved queue, shuffle order, playback position, and navigation trail per account
 - **Credentials**: macOS Keychain (`service: "still-blood"`, `account: "credentials"`) via `ui.desktop.CredentialHost`
 - **Diagnostic log**: `~/Library/Logs/StillBlood/still.log` (JSONL with 2 MB rotation via Blood's `pkg/log`; `~/.local/state/still-blood/still.log` on Linux)
 - **Linux fallback**: `~/.config/still-blood/`
 
-Demo mode does not overwrite saved settings or queues.
+On automatic sign-in, a worker rebuilds the browser from cached metadata while refreshing from Navidrome. Cached results may be stale until the refresh completes. Streaming still requires a server. Tracks with missing or relative paths remain in Songs without hiding valid folders.
+
+StillBlood checks playback progress every 30 seconds and saves changed sessions. It also saves on normal exit. Files are replaced atomically with owner-only permissions on macOS. Demo mode leaves these files alone.
 
 ## Architecture
 
@@ -99,8 +102,8 @@ Demo mode does not overwrite saved settings or queues.
 - [`src/input.blood`](src/input.blood) — Keyboard shortcut bindings and message reducer (`on`).
 - [`src/view.blood`](src/view.blood) & [`src/shell.blood`](src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
 - [`src/server.blood`](src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Late cover and favorite responses are scoped to their login session.
-- [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art LRU cache, and `libmpv` transport state machine.
-- [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (`load`, `append`, `EndFile` tracking).
+- [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
+- [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
 - [`src/vault.blood`](src/vault.blood) — Secure credential storage via Blood's `ui.desktop.CredentialHost` (macOS Keychain).
 - [`src/still_tests.blood`](src/still_tests.blood) — Unit and `libmpv` integration tests.
@@ -112,6 +115,10 @@ Run the Blood test suite (includes library indexing, search, navigation, queue/s
 
 ```sh
 blood check && blood lint && blood test
+blood test --asan
+blood test --ubsan
+# Synthetic library indexing, ranked search and queue restore at 10k, 50k and 100k songs
+blood bench --samples 3
 ```
 
 To test end-to-end against the local loopback Subsonic server (serves generated silence and a test PNG cover):
