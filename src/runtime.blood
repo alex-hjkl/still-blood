@@ -1,0 +1,140 @@
+namespace still
+
+fn synchronize(mut s: State, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
+    needs { VaultSys, std.sys.Fs, std.sys.Env } {
+    let changed = false
+    if s.forget {
+        let path = "${directory()}/${session_file(s.login)}"
+        let removed = try {
+            if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+            true
+        } catch { _ => false }
+        let cleared = vault_clear()
+        let prefs = s.prefs.clone()
+        s = State { prefs: move prefs }
+        if !cleared || !removed { s.status = "Could not remove all saved data." }
+        return true
+    }
+    if s.connect {
+        s.connect = false
+        s.login.url = s.login.url.trim()
+        s.login.user = s.login.user.trim()
+        if s.login.url.is_empty() || s.login.user.is_empty() || s.login.password.is_empty() {
+            s.status = "Enter the server URL, username and password."
+            return true
+        }
+        let _ = jobs.send(.Scan(s.login.clone()))
+        s.loading = true
+        s.status = "Connecting…"
+        changed = true
+    }
+    if !s.like.is_empty() {
+        let id = std.mem.replace(mut s.like, "")
+        let row = s.lib.ids.lookup("t:$id") ?? 0
+        let _ = jobs.send(.Like { id: move id, value: !s.lib.items[row].liked })
+    }
+    loop {
+        let .Ok { value } = replies.try_recv() else { break }
+        changed = true
+        match move value {
+            .Progress(n) => s.status = "Indexing $n songs…"
+            .Failed => { s.loading = false; s.status = "Connection failed. Check URL, credentials and network." }
+            .Liked { id, value, ok } => {
+                s.pending = ""
+                if ok {
+                    if s.lib.ids.lookup("t:$id") is .Some(row) { set_like(mut s, row, value) }
+                    s.status = ""
+                } else { s.status = "Could not save like. Press f to retry." }
+            }
+            .Loaded(lib) => {
+                let saved = if s.connected { snapshot(s) } else {
+                    std.json.decode<Session>(read_file(session_file(s.login))) catch { _ => Session { section: s.prefs.section } }
+                }
+                s.status = ""
+                if !s.connected && s.remember && !vault_save(std.json.encode(s.login)) {
+                    s.status = "Could not save login to Keychain."
+                }
+                s.lib = move lib
+                restore(mut s, saved)
+                if current(s) == 0 { s.playing = false }
+                else if s.connected { s.prepare = true }
+                s.connected = true
+                s.loading = false
+            }
+        }
+    }
+    changed
+}
+
+struct Transport {
+    deck: Deck = Deck {}
+    loaded: bool = false
+    paused: bool = true
+    volume: i64 = -1
+    last: u64 = 0
+}
+
+fn stream(s: State, index: u64) -> str needs { std.sys.Random } fails { subsonic.Error } {
+    if index >= s.order.len() { return "" }
+    let c = client(s.login)?
+    c.stream_url(s.lib.items[s.order[index]].id, subsonic.StreamOptions {})?
+}
+
+fn ended(mut s: State) {
+    if s.cursor + 1 < s.order.len() { advance(mut s, 1) }
+    else { s.playing = false; s.elapsed = 0.0 }
+}
+
+fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) -> bool
+    needs { mpv.Native, std.sys.Random } fails { mpv.Error, subsonic.Error } {
+    let tick = now - t.last >= 200000000
+    if s.demo {
+        if s.playing && tick && !s.reload { s.elapsed += (now - t.last).to_f64() / 1000000000.0 }
+        if s.reload || tick || !s.playing { t.last = now }
+        s.reload = false
+        if s.playing && s.elapsed >= s.lib.items[current(s)].seconds.to_f64() { ended(mut s) }
+        return tick && s.playing
+    }
+    if current(s) == 0 {
+        if t.loaded { player.stop()?; t = Transport {} }
+        return false
+    }
+    let volume = if s.muted { 0 } else { s.prefs.volume }
+    if t.volume != volume { player.set_volume(volume.to_f64())?; t.volume = volume }
+    if s.reload || (!t.loaded && s.playing) {
+        audio_load(mut t.deck, mut player, stream(s, s.cursor)?, stream(s, s.cursor+1)?, s.elapsed, !s.playing)?
+        t.loaded = true
+        t.paused = !s.playing
+        t.last = now
+        s.reload = false
+        s.prepare = false
+        s.seek = false
+        return true
+    }
+    if !t.loaded { return false }
+    let event = audio_poll(mut t.deck, mut player)?
+    if event == 3 {
+        s.status = "Playback failed. Press Space to retry."
+        s.playing = false
+        t.loaded = false
+        return true
+    }
+    if event == 2 { t.loaded = false; ended(mut s); return true }
+    if event == 1 {
+        ended(mut s)
+        s.reload = false
+        s.prepare = true
+    }
+    if s.prepare {
+        audio_next(mut t.deck, mut player, stream(s, s.cursor+1)?)?
+        s.prepare = false
+    }
+    if t.paused == s.playing { player.set_paused(!s.playing)?; t.paused = !s.playing }
+    if s.seek { player.seek_to(s.elapsed)?; s.seek = false; t.last = now }
+    else if tick && s.playing {
+        if player.position()? is .Some(pos) { s.elapsed = std.num.max(0.0, pos) }
+        t.last = now
+        return true
+    }
+    event != 0
+}

@@ -40,14 +40,14 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             .Scan(login) => {
                 account = move login
                 let result = try {
-                    let c = subsonic.Client.connect(account.url, account.user, account.password)?
+                    let c = client(account)?
                     Update.Loaded(scan(c, replies, requests)?)
                 } catch { _ => Update.Failed }
                 let _ = replies.send(move result)
             }
             .Like { id, value } => {
                 let ok = try {
-                    let c = subsonic.Client.connect(account.url, account.user, account.password)?
+                    let c = client(account)?
                     let target = subsonic.StarTarget.song(id)
                     if value { c.star(target)? } else { c.unstar(target)? }
                     true
@@ -56,4 +56,11 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             }
         }
     }
+}
+
+fn client(login: Account) -> subsonic.Client fails { subsonic.Error } {
+    subsonic.Client.new(subsonic.Config {
+        base_url: login.url.clone(), client_name: "StillBlood",
+        auth: subsonic.Auth.token(login.user, login.password)
+    })?
 }

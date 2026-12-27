@@ -1,0 +1,92 @@
+namespace still
+
+@derive(std.Json)
+struct Session {
+    queue: Vec<str> = []
+    order: Vec<str> = []
+    current: str = ""
+    elapsed: f64 = 0.0
+    trail: Vec<str> = []
+    section: u64 = 0
+}
+
+fn directory() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return "" }
+    if std.os.target_os() == 1u8 { "$home/Library/Application Support/Still Blood" }
+    else { "$home/.config/still-blood" }
+}
+
+fn session_file(login: Account) -> str {
+    let key = std.hash.xxh64("${login.url.len()}:${login.url}${login.user}", 0)
+    "queue-$key.json"
+}
+
+fn read_file(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let dir = directory()
+    if dir.is_empty() { return "" }
+    std.sys.Fs.read_text("$dir/$name") catch { _ => "" }
+}
+
+fn write_file(name: str, data: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let dir = directory()
+    if dir.is_empty() { return }
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic("$dir/$name", data)?
+}
+
+fn snapshot(s: State) -> Session {
+    let saved = Session { elapsed: s.elapsed, current: s.lib.items[current(s)].id.clone(), section: s.prefs.section }
+    for id in s.queue { saved.queue.push(s.lib.items[id].id.clone()) }
+    for id in s.order { saved.order.push(s.lib.items[id].id.clone()) }
+    for i in 0..(s.parents.len()+1) {
+        let page = if i < s.parents.len() { s.parents[i] } else { s.page }
+        if page.id == SEARCH { break }
+        if s.lib.items[page.id].children.get_cloned(page.pos) is .Some(id) {
+            saved.trail.push(s.lib.items[id].id.clone())
+        }
+    }
+    move saved
+}
+
+fn restore(mut s: State, saved: Session) {
+    section(mut s, std.num.min(4, saved.section))
+    for i in 0..saved.trail.len() {
+        let key = saved.trail[i].clone()
+        let id = s.lib.ids.lookup(key) ?? (s.lib.ids.lookup("t:$key") ?? 0)
+        if id == 0 { break }
+        let pos = locate(s.lib.items[s.page.id].children, id)
+        adjust(mut s, pos.to_i64())
+        if selected(s) != id || s.lib.items[id].kind == .Track { break }
+        if i + 1 < saved.trail.len() { open_item(mut s, false) }
+    }
+    s.queue.clear()
+    s.order.clear()
+    for key in saved.queue {
+        if s.lib.ids.lookup("t:$key") is .Some(id) { s.queue.push(id) }
+    }
+    for key in saved.order {
+        if s.lib.ids.lookup("t:$key") is .Some(id) { s.order.push(id) }
+    }
+    if s.order.len() != s.queue.len() { s.order = s.queue.clone() }
+    let id = s.lib.ids.lookup("t:${saved.current}") ?? 0
+    s.cursor = locate(s.order, id)
+    s.elapsed = if id != 0 && current(s) == id { std.num.clamp(saved.elapsed, 0.0, s.lib.items[id].seconds.to_f64()) } else { 0.0 }
+}
+
+fn save(s: State) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    if s.demo { return }
+    write_file("settings.json", std.json.encode(s.prefs))?
+    if s.connected { write_file(session_file(s.login), std.json.encode(snapshot(s)))? }
+}
+
+fn initialize(mut s: State) needs { std.sys.Env, std.sys.Fs, VaultSys } {
+    if s.demo { s.lib = demo_library(); return }
+    s.prefs = std.json.decode<Settings>(read_file("settings.json")) catch { _ => Settings {} }
+    s.prefs.volume = std.num.clamp(s.prefs.volume, 0, 100)
+    s.prefs.width = std.num.clamp(s.prefs.width, 620.0, 5000.0)
+    s.prefs.height = std.num.clamp(s.prefs.height, 480.0, 3000.0)
+    s.login = std.json.decode<Account>(vault_load()) catch { _ => Account {} }
+    s.remember = !s.login.url.is_empty()
+    s.connect = s.remember
+}

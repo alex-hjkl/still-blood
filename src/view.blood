@@ -74,7 +74,7 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
                 icon(mut v, "type", symbols[i], ink, 15.0)
                 if !compact {
                     v.text_box("name", SECTIONS[i], .Fill, .Hug, font(mut v, ink, 14.0, active))
-                    label(mut v, "hint", "⌘${i + 1}", p.muted, 11.0)
+                    v.text_box("hint", "⌘${i + 1}", .Fixed(24.0), .Hug, font(mut v, p.muted, 11.0, false))
                 }
             }
             v.on_click(.Section(i))
@@ -118,7 +118,7 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
         } else {
             let year = s.lib.items[id].year
             let count = s.lib.items[id].children.len()
-            label(mut v, "count", if year > 0 { "$year" } else { "$count" }, p.muted, 12.0)
+            v.text_box("count", if year > 0 { "$year" } else { "$count" }, .Fixed(36.0), .Hug, font(mut v, p.muted, 12.0, false))
         }
     }
 }
@@ -148,7 +148,7 @@ fn details(mut v: ui.View<Msg>, item: Item, p: Palette) {
         v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 21.0, true))
         v.text_box("artist", item.artist, .Fill, .Hug, font(mut v, p.blue, 15.0, false))
         v.text_box("album", item.album, .Fill, .Hug, font(mut v, p.ink, 14.0, false))
-        if item.year > 0 { label(mut v, "year", "${item.year}", p.muted, 13.0) }
+        if item.year > 0 { v.text_box("year", "${item.year}", .Fill, .Hug, font(mut v, p.muted, 13.0, false)) }
         label(mut v, "format", "${time_text(item.seconds)}   ·   ${item.format}", p.muted, 13.0)
         v.text_box("path", item.path, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
     }

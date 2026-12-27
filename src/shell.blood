@@ -46,7 +46,7 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
 }
 
 fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
-    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(16.0, 0.0) })
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 86.0, right: 16.0, top: 0.0, bottom: 0.0 } })
     v.row("top", ui.Box { h: .Fixed(60.0), gap: 10.0, align: .Center, style: bg }) { mut v =>
         control(mut v, "compact", "sidebar.left", p.muted, .Compact)
         v.text("brand", "Still", font(mut v, p.ink, 19.0, true))
