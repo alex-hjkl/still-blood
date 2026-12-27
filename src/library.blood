@@ -33,7 +33,7 @@ struct Item {
 struct Library {
     items: Vec<Item> = []
     ids: Map<str, u64> = Map.new<str, u64>()
-    real_paths: bool = true
+    real_paths: bool = false
 }
 
 fn library() -> Library {
@@ -62,7 +62,7 @@ fn file_name(path: str) -> str {
 fn is_real_path(path: str) -> bool {
     if path.is_empty() || path.ends_with("/") || path.ends_with("\\") { return false }
     let norm = path.replace("\\", "/")
-    let absolute = norm.starts_with("/") || (norm.len() >= 3 && norm[1..3] == ":/")
+    let absolute = norm.starts_with("/") || (norm.len() >= 3 && norm.byte(1) == 58 && norm.byte(2) == 47)
     if !absolute { return false }
     for part in norm.split("/") {
         if part == "." || part == ".." { return false }
@@ -83,7 +83,7 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
     if b == before { lib.items[ALBUMS].children.push(b) }
     let path = song.path ?? ""
     let valid_path = is_real_path(path)
-    if !valid_path { lib.real_paths = false }
+    if valid_path { lib.real_paths = true }
     let dir = FOLDERS
     if valid_path {
         let parts = path.replace("\\", "/").split("/")
@@ -127,7 +127,6 @@ fn compare(a: Item, b: Item, parent: Kind, is_folders: bool) -> Ordering {
 }
 
 fn finish(mut lib: Library) {
-    if !lib.real_paths { lib.items[FOLDERS].children.clear() }
     for i in 0..lib.items.len() {
         if lib.items[i].children.len() < 2 { continue }
         let rows = std.mem.replace(mut lib.items[i].children, [])

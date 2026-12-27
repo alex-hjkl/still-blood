@@ -16,6 +16,7 @@ struct Settings {
 
 struct State {
     brand: ui.ImageId = ui.ImageId.none()
+    retry: Map<str, u64> = Map.new<str, u64>()
     covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
     fetching: str = ""
     candidate: str = ""
@@ -24,6 +25,8 @@ struct State {
     prefs: Settings = Settings {}
     session: u64 = 0
     api: Option<subsonic.Client> = .None
+    password_rev: u64 = 0
+    password_selection: ui.FieldSelection = ui.FieldSelection {}
     login: Account = Account {}
     demo: bool = false
     remember: bool = false
@@ -51,6 +54,7 @@ struct State {
     elapsed: f64 = 0.0
     scrub: Option<f64> = .None
     muted: bool = false
+    reset_audio: bool = false
     reload: bool = false
     prepare: bool = false
     seek: bool = false

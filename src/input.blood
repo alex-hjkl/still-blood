@@ -4,7 +4,7 @@ enum Msg {
     Step(i64), Edge(bool), G, Back, Open(bool), Section(u64), Pick(Page), Wheel(f32),
     Find, Query(str), ClearQuery, Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
     Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), ScrubPreview(Option<f64>), Scrub(f64), Gain(i64), ClearStatus,
-    Url(str), User(str), Password(str), Remember, Connect, Forget
+    Url(str), User(str), Password(ui.FieldChange), Remember, Connect, Forget
 }
 
 fn keys(s: State, mut v: ui.View<Msg>) {
@@ -188,7 +188,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Url(value) => if !s.loading { s.login.url = move value }
         .User(value) => if !s.loading { s.login.user = move value }
-        .Password(value) => if !s.loading { s.login.password = move value }
+        .Password(value) => if !s.loading { password_edit(mut s, move value) }
         .Remember => s.remember = !s.remember
         .Connect => if !s.loading { s.connect = true }
         .Forget => if !s.loading && !s.demo { s.forget = true }

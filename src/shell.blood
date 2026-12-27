@@ -107,25 +107,29 @@ fn masked(password: str) -> str {
     move out
 }
 
-fn password_edit(old: str, edit: str) -> str {
-    let prefix = 0u64
-    let suffix = 0u64
-    let inserted = ""
-    for ch in edit.chars() {
-        if ch == '•' {
-            if inserted.is_empty() { prefix += 1 } else { suffix += 1 }
-        } else { std.text.push_char(mut inserted, ch) }
-    }
-    let count = std.text.char_count(old)
-    let out = ""
+// The editor sees only bullets. Translate its UTF-8 byte offsets before editing.
+fn password_offset(value: str, offset: u64) -> u64 {
+    let count = offset / "•".len()
     let i = 0u64
-    for ch in old.chars() {
-        if i == prefix { out.push(inserted) }
-        if i < prefix || i + suffix >= count { std.text.push_char(mut out, ch) }
+    for (at, _) in value.char_indices() {
+        if i == count { return at }
         i += 1
     }
-    if prefix >= count { out.push(inserted) }
-    move out
+    value.len()
+}
+
+fn password_edit(mut s: State, move change: ui.FieldChange) {
+    if change.basis is .Some(rev) && rev != s.password_rev { return }
+    let field = ui.TextField { value: s.login.password.clone(), rev: s.password_rev }
+    change.selection.anchor = password_offset(field.value, change.selection.anchor)
+    change.selection.caret = password_offset(field.value, change.selection.caret)
+    let _ = field.apply_change(change)
+    s.password_selection = ui.FieldSelection {
+        anchor: std.text.char_count(field.value[0..field.selection.anchor]) * "•".len(),
+        caret: std.text.char_count(field.value[0..field.selection.caret]) * "•".len()
+    }
+    s.password_rev = field.rev
+    s.login.password = move field.value
 }
 
 fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
@@ -146,7 +150,8 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
         label(mut v, "userLabel", "Username", p.muted, 12.0)
         v.field("user", "Username", s.login.user, spec) { move value => Msg.User(move value) }
         label(mut v, "passLabel", "Password", p.muted, 12.0)
-        v.field("pass", "Password", masked(s.login.password), spec) { move value => Msg.Password(password_edit(s.login.password, value)) }
+        let secret = ui.TextField { value: masked(s.login.password), selection: s.password_selection, rev: s.password_rev }
+        v.text_field("pass", "Password", secret, spec) { move change => Msg.Password(move change) }
         let check_style = v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(4.0, 5.0), hover_bg: .Some(p.line) })
         v.row("remember", ui.Box { align: .Center, gap: 6.0, style: check_style }) { mut v =>
             icon(mut v, "tick", if s.remember { "checkmark.square.fill" } else { "square" }, p.blue, 15.0)

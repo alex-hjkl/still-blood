@@ -90,7 +90,13 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, cov
                     .Some(data) => sh.upload_image(data.pixels, data.w.to_u64(), data.h.to_u64())
                     .None => ui.ImageId.none()
                 }
-                let _ = s.covers.insert(move id, img)
+                if img.is_none() {
+                    if s.retry.len() >= 32 { s.retry.clear() }
+                    let _ = s.retry.insert(move id, std.sys.Clock.now() + 30000000000)
+                } else {
+                    let _ = s.retry.remove(id)
+                    let _ = s.covers.insert(move id, img)
+                }
             }
             .Progress(n) => { s.status = "Indexing $n songs…"; s.status_error = false }
             .Failed(message) => {
@@ -122,29 +128,44 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, cov
                     s.status = "Could not save login to Keychain."
                     s.status_error = true
                 }
-                s.lib = move lib
-                restore(mut s, saved)
-                if current(s) == 0 { s.playing = false }
-                else if s.connected { s.prepare = true }
+                install_library(mut s, move lib, saved)
                 s.connected = true
                 s.loading = false
             }
         }
     }
+    request_cover(mut s, covers)
+    changed
+}
+
+fn install_library(mut s: State, move lib: Library, saved: Session) {
+    s.lib = move lib
+    restore(mut s, saved)
+    if current(s) == 0 || s.lib.items[current(s)].id != saved.current {
+        s.playing = false
+        s.reset_audio = true
+        s.reload = false
+        s.prepare = false
+        s.seek = false
+        s.scrub = .None
+    } else if s.connected { s.prepare = true }
+}
+
+fn request_cover(mut s: State, covers: std.sync.Channel<Job>) needs { std.sys.Clock } {
     if s.connected && !s.demo && !s.loading && s.fetching.is_empty() {
         let now = std.sys.Clock.now()
         for row in [current(s), selected(s)] {
-            let key = s.lib.items[row].cover.clone()
+            let key = s.lib.items[row].cover
             if key.is_empty() || s.covers.contains(key) { continue }
+            if s.retry.lookup(key) is .Some(until) && now < until { continue }
             if key != s.candidate { s.candidate = key.clone(); s.since = now }
             if now - s.since >= 150000000 {
                 s.fetching = key.clone()
-                if s.api is .Some(api) { let _ = covers.send(.Cover(api.clone(), s.session, move key)) }
+                if s.api is .Some(api) { let _ = covers.send(.Cover(api.clone(), s.session, key.clone())) }
             }
             break
         }
     }
-    changed
 }
 
 struct Transport {
@@ -168,6 +189,11 @@ fn ended(mut s: State) {
 
 fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) -> bool
     needs { mpv.Native, std.sys.Random } fails { mpv.Error, subsonic.Error } {
+    if s.reset_audio {
+        s.reset_audio = false
+        if t.loaded { player.stop()? }
+        t = Transport {}
+    }
     let tick = now - t.last >= 200000000
     if s.demo {
         if s.playing && tick && !s.reload { s.elapsed += (now - t.last).to_f64() / 1000000000.0 }

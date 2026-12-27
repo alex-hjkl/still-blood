@@ -1,0 +1,53 @@
+namespace still
+
+priv fn synthetic(count: u64) -> Library {
+    let lib = library()
+    for i in 0..count {
+        let a = i / 100
+        let b = i / 10
+        add_song(mut lib, subsonic.Song {
+            id: "$i", title: "Blue Hour $i", artist: .Some("Artist $a"),
+            album: .Some("Album $b"), path: .Some("/Music/$a/$b/$i.flac")
+        })
+    }
+    finish(mut lib)
+    move lib
+}
+
+priv fn search_bench(mut b: std.perf.Bencher, count: u64) -> u64 {
+    let lib = synthetic(count)
+    let total = 0u64
+    while b.step() {
+        search(mut lib, "blu 42")
+        total += lib.items[SEARCH].children.len()
+    }
+    total
+}
+
+priv fn index_bench(mut b: std.perf.Bencher, count: u64) -> u64 {
+    let total = 0u64
+    while b.step() { total += synthetic(count).items.len() }
+    total
+}
+
+priv fn restore_bench(mut b: std.perf.Bencher, count: u64) -> u64 {
+    let s = State { lib: synthetic(count) }
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let saved = snapshot(s)
+    let total = 0u64
+    while b.step() {
+        restore(mut s, saved)
+        total += current(s)
+    }
+    total
+}
+pub fn bench_index_10000(mut b: std.perf.Bencher) -> u64 { index_bench(mut b, 10000) }
+pub fn bench_search_10000(mut b: std.perf.Bencher) -> u64 { search_bench(mut b, 10000) }
+pub fn bench_restore_10000(mut b: std.perf.Bencher) -> u64 { restore_bench(mut b, 10000) }
+pub fn bench_index_50000(mut b: std.perf.Bencher) -> u64 { index_bench(mut b, 50000) }
+pub fn bench_search_50000(mut b: std.perf.Bencher) -> u64 { search_bench(mut b, 50000) }
+pub fn bench_restore_50000(mut b: std.perf.Bencher) -> u64 { restore_bench(mut b, 50000) }
+pub fn bench_index_100000(mut b: std.perf.Bencher) -> u64 { index_bench(mut b, 100000) }
+pub fn bench_search_100000(mut b: std.perf.Bencher) -> u64 { search_bench(mut b, 100000) }
+pub fn bench_restore_100000(mut b: std.perf.Bencher) -> u64 { restore_bench(mut b, 100000) }

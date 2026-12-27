@@ -205,10 +205,25 @@ test "likes, volume, mute, seek and help" {
 
 test "password masking and edit" {
     assert masked("secret") == "••••••"
-    assert password_edit("abc", "•••d") == "abcd"
-    assert password_edit("abcd", "•••") == "abc"
-    assert password_edit("ac", "•b•") == "abc"
-    assert password_edit("abc", "") == ""
+    let s = State {}
+    s.login.password = "aé🍎b"
+    password_edit(mut s, ui.FieldChange { operation: .Backspace, selection: ui.FieldSelection { anchor: 6, caret: 6 } })
+    assert s.login.password == "a🍎b"
+    password_edit(mut s, ui.FieldChange { operation: .ForwardDelete, selection: s.password_selection })
+    assert s.login.password == "ab"
+    password_edit(mut s, ui.FieldChange { operation: .Paste, selection: s.password_selection, text: "•é" })
+    assert s.login.password == "a•éb"
+    password_edit(mut s, ui.FieldChange { operation: .Cut, selection: ui.FieldSelection { anchor: 9, caret: 3 } })
+    assert s.login.password == "ab"
+}
+
+test "mixed server paths preserve usable folders" {
+    let lib = library()
+    add_song(mut lib, subsonic.Song { id: "1", path: .Some("/Music/A.flac") })
+    add_song(mut lib, subsonic.Song { id: "2", path: .Some("音楽/B.flac") })
+    finish(mut lib)
+    assert lib.real_paths && lib.items[FOLDERS].children.len() == 1
+    assert lib.items[SONGS].children.len() == 2
 }
 
 test "session snapshot and restore" {
@@ -485,4 +500,17 @@ test "rolling playback uses per-entry offsets and reports one transition" {
         }
         assert false
     }
+}
+
+test "refresh stops a missing stream even with a surviving queue" {
+    let s = demo_state()
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let saved = snapshot(s)
+    let lib = library()
+    add_song(mut lib, subsonic.Song { id: saved.queue[1].clone(), title: "Remaining" })
+    finish(mut lib)
+    install_library(mut s, move lib, saved)
+    assert !s.playing && s.reset_audio && !s.reload
+    assert s.order.len() == 1 && s.elapsed == 0.0
 }
