@@ -66,7 +66,10 @@ fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 86.0, right: 16.0, top: 0.0, bottom: 0.0 } })
     v.row("top", ui.Box { h: .Fixed(60.0), gap: 10.0, align: .Center, style: bg }) { mut v =>
         control(mut v, "compact", "sidebar.left", if s.prefs.compact { p.muted } else { p.ink }, .Compact)
-        v.text("brand", "StillBlood", font(mut v, p.ink, 16.0, true))
+        v.row("brand", ui.Box { align: .Center, gap: 0.0 }) { mut v =>
+            v.text("still", "Still", font(mut v, p.ink, 16.0, true))
+            v.text("blood", "Blood", font(mut v, p.blue, 16.0, true))
+        }
         let back_color = if s.parents.is_empty() { p.muted.with_alpha(0.35) } else { p.ink }
         control(mut v, "back", "chevron.left", back_color, .Back)
         if s.prefs.width > 760.0 {
@@ -132,7 +135,10 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
     })
     let spec = ui.FieldSpec { style: field, h: .Fixed(40.0) }
     v.col("form", ui.Box { w: .Fixed(368.0), gap: 10.0 }) { mut v =>
-        icon(mut v, "mark", "waveform", p.blue, 30.0)
+        let badge = v.style(ui.Style { bg: .Some(p.panel), border: .Some(p.line), border_w: 1.0, radius: 12.0 })
+        v.row("markBox", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), align: .Center, justify: .Center, style: badge }) { mut v =>
+            icon(mut v, "mark", "waveform", p.blue, 24.0)
+        }
         v.text("title", "Connect to Navidrome", font(mut v, p.ink, 20.0, true))
         label(mut v, "server", "Server URL", p.muted, 12.0)
         v.field("url", "https://music.example.com", s.login.url, spec) { move value => Msg.Url(move value) }
@@ -149,7 +155,7 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
         let btn_bg = if s.loading { p.blue.with_alpha(0.65) } else { p.blue }
         let submit = v.style(ui.Style { bg: .Some(btn_bg), radius: 8.0, hover_bg: if s.loading { .None } else { .Some(p.blue.with_alpha(0.85)) } })
         v.row("submit", ui.Box { h: .Fixed(38.0), align: .Center, justify: .Center, style: submit }) { mut v =>
-            v.text("title", if s.loading { "Connecting…" } else { "Connect" }, font_face(mut v, p.panel, 13.5, ui.FACE_MEDIUM))
+            v.text("title", if s.loading { "Connecting…" } else { "Connect" }, font_face(mut v, rgb(0xfefefe), 13.5, ui.FACE_MEDIUM))
         }
         v.on_click(.Connect)
         let msg = if s.loading && s.status == "Connecting…" { "" } else { s.status.clone() }
@@ -231,10 +237,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 fn meter(mut v: ui.View<Msg>, key: str, width: f32, fraction: f32, p: Palette, volume: bool) {
-    let track = v.style(ui.Style { bg: .Some(p.line), radius: 3.0, clip_children: true })
+    let track = v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 3.5, clip_children: true })
     let fill = v.style(ui.Style { bg: .Some(p.blue), radius: 3.0 })
     v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(18.0), align: .Center }) { mut v =>
-        v.row("track", ui.Box { h: .Fixed(5.0), style: track }) { mut v =>
+        v.row("track", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
             v.rect("level", ui.Box { w: .Fixed(width * std.num.clamp(fraction, 0.0, 1.0)), h: .Fill, style: fill })
         }
     }

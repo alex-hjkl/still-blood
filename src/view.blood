@@ -15,9 +15,17 @@ fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
 fn palette(light: bool) -> Palette {
     if light {
-        Palette { base: rgb(0xeff1f5), panel: rgb(0xe6e9ef), line: rgb(0xccd0da), ink: rgb(0x4c4f69), muted: rgb(0x6c6f85), blue: rgb(0x1e66f5), select: rgb(0xd5e2fc), pink: rgb(0xd20f39) }
+        Palette {
+            base: rgb(0xf4f3f4), panel: rgb(0xeae8ea), line: rgb(0xd5d0d5),
+            ink: rgb(0x1f1c1f), muted: rgb(0x696169),
+            blue: rgb(0xb81d33), select: rgb(0xf2dde1), pink: rgb(0xd4223b)
+        }
     } else {
-        Palette { base: rgb(0x24273a), panel: rgb(0x1e2030), line: rgb(0x363a4f), ink: rgb(0xcad3f5), muted: rgb(0x939ab7), blue: rgb(0x8aadf4), select: rgb(0x354262), pink: rgb(0xed8796) }
+        Palette {
+            base: rgb(0x151417), panel: rgb(0x0f0e11), line: rgb(0x28252b),
+            ink: rgb(0xede8ea), muted: rgb(0x8e868f),
+            blue: rgb(0xdc3a4d), select: rgb(0x2d171c), pink: rgb(0xf05668)
+        }
     }
 }
 
