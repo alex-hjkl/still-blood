@@ -30,14 +30,14 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
                 if wide { v.rect("qPad", ui.Box { w: .Fixed(56.0), h: .Fixed(1.0) }) }
                 control(mut v, "shuffle", "shuffle", if s.prefs.shuffle { p.blue } else { p.muted }, .Shuffle)
                 control(mut v, "prev", "backward.end.fill", nav_ink, .Skip(-1))
-                control(mut v, "play", if s.playing { "pause.fill" } else { "play.fill" }, p.blue, .Play)
+                control(mut v, "play", if s.play.playing { "pause.fill" } else { "play.fill" }, p.blue, .Play)
                 control(mut v, "next", "forward.end.fill", nav_ink, .Skip(1))
                 if wide {
-                    v.text_box("queue", if id == 0 { "– / –" } else { "${s.cursor+1} / ${s.order.len()}" }, .Fixed(56.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
+                    v.text_box("queue", if id == 0 { "– / –" } else { "${s.play.cursor+1} / ${s.play.order.len()}" }, .Fixed(56.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
                 }
             }
             v.row("progress", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                let shown = if s.scrub is .Some(f) { f * duration.to_f64() } else { s.elapsed }
+                let shown = if s.play.scrub is .Some(f) { f * duration.to_f64() } else { s.play.elapsed }
                 v.text_box("left", time_text(shown.to_u64()), .Fixed(36.0), .Hug, font_right(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
                 let fraction = shown.to_f32() / std.num.max(1, duration).to_f32()
                 let width = std.num.max(40.0, s.prefs.width - (if wide { 630.0 } else { 418.0 }))
@@ -45,20 +45,20 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
                 v.text_box("right", time_text(duration), .Fixed(36.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
             }
         }
-        control(mut v, "mute", if s.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, if s.muted { p.pink } else { p.muted }, .Mute)
-        if wide { meter(mut v, "gain", 88.0, if s.muted { 0.0 } else { s.prefs.volume.to_f32() / 100.0 }, p, true) }
-        v.text_box("volume", "${s.prefs.volume}%", .Fixed(39.0), .Hug, font_right(mut v, if s.muted { p.muted } else { p.ink }, 11.5, ui.FACE_TABULAR_MONO))
+        control(mut v, "mute", if s.play.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, if s.play.muted { p.pink } else { p.muted }, .Mute)
+        if wide { meter(mut v, "gain", 88.0, if s.play.muted { 0.0 } else { s.prefs.volume.to_f32() / 100.0 }, p, true) }
+        v.text_box("volume", "${s.prefs.volume}%", .Fixed(39.0), .Hug, font_right(mut v, if s.play.muted { p.muted } else { p.ink }, 11.5, ui.FACE_TABULAR_MONO))
     }
 }
 
 fn breadcrumb(s: State) -> str {
     let out = ""
-    for p in s.parents {
+    for p in s.nav.parents {
         if !out.is_empty() { out.push("  ›  ") }
         out.push(s.lib.items[p.id].title)
     }
     if !out.is_empty() { out.push("  ›  ") }
-    out.push(s.lib.items[s.page.id].title)
+    out.push(s.lib.items[s.nav.page.id].title)
     move out
 }
 
@@ -70,21 +70,21 @@ fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
             v.text("still", "Still", font(mut v, p.ink, 16.0, true))
             v.text("blood", "Blood", font(mut v, p.blue, 16.0, true))
         }
-        let back_color = if s.parents.is_empty() { p.muted.with_alpha(0.35) } else { p.ink }
+        let back_color = if s.nav.parents.is_empty() { p.muted.with_alpha(0.35) } else { p.ink }
         control(mut v, "back", "chevron.left", back_color, .Back)
         if s.prefs.width > 760.0 {
             v.text_box("where", breadcrumb(s), .Fill, .Hug, font(mut v, p.muted, 12.5, false))
         } else {
             v.space()
         }
-        control(mut v, "focus", "magnifyingglass", if s.editing { p.blue } else { p.muted }, .Find)
+        control(mut v, "focus", "magnifyingglass", if s.nav.editing { p.blue } else { p.muted }, .Find)
         let field = v.style(ui.Style {
             bg: .Some(p.base), color: .Some(p.ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR), radius: 8.0,
-            border: .Some(if s.editing { p.blue } else { p.line }), border_w: 1.0,
+            border: .Some(if s.nav.editing { p.blue } else { p.line }), border_w: 1.0,
             pad: ui.Insets.xy(10.0, 7.0)
         })
         let search_w = if s.prefs.width > 980.0 { 260.0 } else { 190.0 }
-        v.field("query", "Search library    /", s.query, ui.FieldSpec { w: .Fixed(search_w), style: field }) { move value => Msg.Query(move value) }
+        v.field("query", "Search library    /", s.nav.query, ui.FieldSpec { w: .Fixed(search_w), style: field }) { move value => Msg.Query(move value) }
         v.on_input() { move ev =>
             match ev.kind {
                 .Focus => ui.Reply.Send(Msg.Focus(true))
@@ -93,11 +93,11 @@ fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
             }
         }
         v.row("clearSlot", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v =>
-            if !s.query.is_empty() { control(mut v, "clear", "xmark.circle", p.muted, .ClearQuery) }
+            if !s.nav.query.is_empty() { control(mut v, "clear", "xmark.circle", p.muted, .ClearQuery) }
         }
-        if !s.demo { control(mut v, "refresh", "arrow.clockwise", if s.loading { p.blue } else { p.muted }, .Refresh) }
+        if !s.demo { control(mut v, "refresh", "arrow.clockwise", if s.connection.loading { p.blue } else { p.muted }, .Refresh) }
         control(mut v, "theme", if s.prefs.light { "moon" } else { "sun.max" }, p.muted, .Theme)
-        control(mut v, "help", "questionmark.circle", if s.help { p.blue } else { p.muted }, .Help)
+        control(mut v, "help", "questionmark.circle", if s.nav.help { p.blue } else { p.muted }, .Help)
     }
 }
 
@@ -119,17 +119,17 @@ fn password_offset(value: str, offset: u64) -> u64 {
 }
 
 fn password_edit(mut s: State, move change: ui.FieldChange) {
-    if change.basis is .Some(rev) && rev != s.password_rev { return }
-    let field = ui.TextField { value: s.login.password.clone(), rev: s.password_rev }
+    if change.basis is .Some(rev) && rev != s.connection.password_rev { return }
+    let field = ui.TextField { value: s.connection.login.password.clone(), rev: s.connection.password_rev }
     change.selection.anchor = password_offset(field.value, change.selection.anchor)
     change.selection.caret = password_offset(field.value, change.selection.caret)
     let _ = field.apply_change(change)
-    s.password_selection = ui.FieldSelection {
+    s.connection.password_selection = ui.FieldSelection {
         anchor: std.text.char_count(field.value[0..field.selection.anchor]) * "•".len(),
         caret: std.text.char_count(field.value[0..field.selection.caret]) * "•".len()
     }
-    s.password_rev = field.rev
-    s.login.password = move field.value
+    s.connection.password_rev = field.rev
+    s.connection.login.password = move field.value
 }
 
 fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
@@ -146,25 +146,25 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
         }
         v.text("title", "Connect to Navidrome", font(mut v, p.ink, 20.0, true))
         label(mut v, "server", "Server URL", p.muted, 12.0)
-        v.field("url", "https://music.example.com", s.login.url, spec) { move value => Msg.Url(move value) }
+        v.field("url", "https://music.example.com", s.connection.login.url, spec) { move value => Msg.Url(move value) }
         label(mut v, "userLabel", "Username", p.muted, 12.0)
-        v.field("user", "Username", s.login.user, spec) { move value => Msg.User(move value) }
+        v.field("user", "Username", s.connection.login.user, spec) { move value => Msg.User(move value) }
         label(mut v, "passLabel", "Password", p.muted, 12.0)
-        let secret = ui.TextField { value: masked(s.login.password), selection: s.password_selection, rev: s.password_rev }
+        let secret = ui.TextField { value: masked(s.connection.login.password), selection: s.connection.password_selection, rev: s.connection.password_rev }
         v.text_field("pass", "Password", secret, spec) { move change => Msg.Password(move change) }
         let check_style = v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(4.0, 5.0), hover_bg: .Some(p.line) })
         v.row("remember", ui.Box { align: .Center, gap: 6.0, style: check_style }) { mut v =>
-            icon(mut v, "tick", if s.remember { "checkmark.square.fill" } else { "square" }, p.blue, 15.0)
+            icon(mut v, "tick", if s.connection.remember { "checkmark.square.fill" } else { "square" }, p.blue, 15.0)
             label(mut v, "text", "Remember connection in Keychain", p.ink, 12.5)
         }
         v.on_click(.Remember)
-        let btn_bg = if s.loading { p.blue.with_alpha(0.65) } else { p.blue }
-        let submit = v.style(ui.Style { bg: .Some(btn_bg), radius: 8.0, hover_bg: if s.loading { .None } else { .Some(p.blue.with_alpha(0.85)) } })
+        let btn_bg = if s.connection.loading { p.blue.with_alpha(0.65) } else { p.blue }
+        let submit = v.style(ui.Style { bg: .Some(btn_bg), radius: 8.0, hover_bg: if s.connection.loading { .None } else { .Some(p.blue.with_alpha(0.85)) } })
         v.row("submit", ui.Box { h: .Fixed(38.0), align: .Center, justify: .Center, style: submit }) { mut v =>
-            v.text("title", if s.loading { "Connecting…" } else { "Connect" }, font_face(mut v, rgb(0xfefefe), 13.5, ui.FACE_MEDIUM))
+            v.text("title", if s.connection.loading { "Connecting…" } else { "Connect" }, font_face(mut v, rgb(0xfefefe), 13.5, ui.FACE_MEDIUM))
         }
         v.on_click(.Connect)
-        let msg = if s.loading && s.status == "Connecting…" { "" } else { s.status.clone() }
+        let msg = if s.connection.loading && s.status == "Connecting…" { "" } else { s.status.clone() }
         let msg_color = if s.status_error { p.pink } else { p.muted }
         v.text_box("message", msg, .Fill, .Hug, font(mut v, msg_color, 12.5, false))
     }
@@ -186,7 +186,7 @@ fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
         "Refresh library", "Toggle compact sidebar", "Quit"
     ]
     let card_w = std.num.min(520.0, s.prefs.width - 64.0)
-    let card_rows = std.num.max(6u64, std.num.min(14u64, s.rows))
+    let card_rows = std.num.max(6u64, std.num.min(14u64, s.nav.rows))
     let backdrop = v.style(ui.Style { bg: .Some(rgb(0x000000).with_alpha(if s.prefs.light { 0.28 } else { 0.52 })) })
     let card = v.style(ui.Style { bg: .Some(p.panel), border: .Some(p.line), border_w: 1.0, radius: 14.0, pad: ui.Insets.all(22.0), clip_children: true })
     v.col("backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: backdrop }) { mut v =>
@@ -212,7 +212,7 @@ fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
             }
             let div = v.style(ui.Style { bg: .Some(p.line) })
             v.rect("sep", ui.Box { h: .Fixed(1.0), style: div })
-            for i in s.help_top..std.num.min(20, s.help_top + card_rows) {
+            for i in s.nav.help_top..std.num.min(20, s.nav.help_top + card_rows) {
                 v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 14.0 }) { mut v =>
                     v.text_box("d", desc_col[i], .Fill, .Hug, font(mut v, p.ink, 13.0, false))
                     v.text_box("k", keys_col[i], .Fixed(132.0), .Hug, font_right(mut v, p.blue, 13.0, ui.FACE_BOLD))
@@ -237,7 +237,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     keys(s, mut v)
     let p = palette(s.prefs.light)
     let base = v.style(ui.Style { bg: .Some(p.base), clip_children: true })
-    if !s.connected {
+    if !s.connection.connected {
         v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: base }) { mut v => login(mut v, s, p) }
         return
     }
@@ -263,7 +263,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.rect("botLine", hdiv)
             player_bar(mut v, s, p)
         }
-        if s.help { help(mut v, s, p) }
+        if s.nav.help { help(mut v, s, p) }
     }
 }
 

@@ -79,7 +79,7 @@ fn symbol(kind: Kind) -> str {
 
 fn heart(mut v: ui.View<Msg>, s: State, id: u64, p: Palette) {
     let yes = s.lib.items[id].liked
-    let busy = !s.pending.is_empty() && s.pending == s.lib.items[id].id
+    let busy = !s.connection.pending.is_empty() && s.connection.pending == s.lib.items[id].id
     let style = v.style(ui.Style { radius: 7.0, hover_bg: .Some((if yes { p.pink } else { p.muted }).with_alpha(0.12)) })
     v.row("like", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
         icon(mut v, "icon", if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }, if yes { p.pink } else { p.muted }, 14.0)
@@ -148,7 +148,7 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
         } else { s.lib.items[id].title.clone() }
         v.text_box("name", row_title, .Fill, .Hug, font_face(mut v, c, 13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
         if track {
-            if side == 0 && s.parents.is_empty() && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
+            if side == 0 && s.nav.parents.is_empty() && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
                 v.text_box("by", s.lib.items[id].artist, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
             }
             heart(mut v, s, id, p)
@@ -182,7 +182,7 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
         } else if count == 0 {
             label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0)
         }
-        for i in page.top..std.num.min(count, page.top + s.rows) {
+        for i in page.top..std.num.min(count, page.top + s.nav.rows) {
             row(mut v, s, p, page, i, s.lib.items[page.id].children[i], side)
         }
     }
@@ -207,11 +207,11 @@ fn details(mut v: ui.View<Msg>, s: State, item: Item, p: Palette) {
 fn columns(mut v: ui.View<Msg>, s: State, p: Palette) {
     let line = v.style(ui.Style { bg: .Some(p.line) })
     let divider = ui.Box { w: .Fixed(1.0), h: .Fill, style: line }
-    if !s.parents.is_empty() && s.prefs.width >= 970.0 {
-        column(mut v, s, p, s.parents[s.parents.len()-1], -1)
+    if !s.nav.parents.is_empty() && s.prefs.width >= 970.0 {
+        column(mut v, s, p, s.nav.parents[s.nav.parents.len()-1], -1)
         v.rect("left", divider)
     }
-    column(mut v, s, p, s.page, 0)
+    column(mut v, s, p, s.nav.page, 0)
     let id = selected(s)
     if id != 0 && s.prefs.width >= 725.0 {
         v.rect("right", divider)
@@ -221,7 +221,7 @@ fn columns(mut v: ui.View<Msg>, s: State, p: Palette) {
 }
 
 fn artwork(mut v: ui.View<Msg>, s: State, key: str, p: Palette, size: f32) {
-    if s.covers.lookup(key) is .Some(id) && !id.is_none() {
+    if s.art.covers.lookup(key) is .Some(id) && !id.is_none() {
         v.image("cover", ui.Size { w: size, h: size }, id)
     } else if !s.brand.is_none() {
         v.image("brand", ui.Size { w: size, h: size }, s.brand)

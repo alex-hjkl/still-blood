@@ -1,7 +1,7 @@
 namespace still
 
 fn demo_state() -> State {
-    State { demo: true, connected: true, lib: demo_library(), rows: 10, rng: std.rand.seeded(42) }
+    State { demo: true, connection: Connection { connected: true }, lib: demo_library(), nav: Navigation { rows: 10 }, play: Playback { rng: std.rand.seeded(42) } }
 }
 
 fn dispatch(mut s: State, move msg: Msg) {
@@ -93,26 +93,26 @@ test "library indexing deduplicates and builds folder hierarchy" {
 test "navigation, search restore, gg and G" {
     let s = demo_state()
     dispatch(mut s, .Step(3))
-    assert s.page.pos == 3
+    assert s.nav.page.pos == 3
     dispatch(mut s, .G)
-    assert s.first_g
+    assert s.nav.first_g
     dispatch(mut s, .G)
-    assert s.page.pos == 0
-    assert !s.first_g
+    assert s.nav.page.pos == 0
+    assert !s.nav.first_g
     dispatch(mut s, .Edge(true))
-    assert s.page.pos == 22
+    assert s.nav.page.pos == 22
 
     // Enter artist -> album, then search and clear to restore album view.
     dispatch(mut s, .Edge(false))
     dispatch(mut s, .Open(false))
-    assert s.parents.len() == 1
-    let artist_page = s.page.id
+    assert s.nav.parents.len() == 1
+    let artist_page = s.nav.page.id
     dispatch(mut s, .Query("blue hour"))
-    assert s.page.id == SEARCH
+    assert s.nav.page.id == SEARCH
     assert !s.lib.items[SEARCH].children.is_empty()
     dispatch(mut s, .Escape)
-    assert s.page.id == artist_page
-    assert s.query.is_empty()
+    assert s.nav.page.id == artist_page
+    assert s.nav.query.is_empty()
 }
 
 test "queue, shuffle, advance, reveal and folder play" {
@@ -122,59 +122,59 @@ test "queue, shuffle, advance, reveal and folder play" {
     let chosen = selected(s)
     dispatch(mut s, .Open(false))
     assert current(s) == chosen
-    assert s.playing
+    assert s.play.playing
 
     // Toggle shuffle keeps the current track at cursor 0.
     dispatch(mut s, .Shuffle)
     assert s.prefs.shuffle
-    assert s.cursor == 0
+    assert s.play.cursor == 0
     assert current(s) == chosen
-    assert s.order.len() == s.queue.len()
+    assert s.play.order.len() == s.play.queue.len()
 
     // Previous track restarts after 3 seconds.
-    s.elapsed = 12.0
+    s.play.elapsed = 12.0
     dispatch(mut s, .Skip(-1))
-    assert s.elapsed == 0.0
-    assert s.seek
-    assert s.cursor == 0
+    assert s.play.elapsed == 0.0
+    assert s.play.command == .Load || s.play.command == .Seek
+    assert s.play.cursor == 0
 
     // Next track advances cursor, then previous at 0s returns to 0.
     dispatch(mut s, .Skip(1))
-    assert s.cursor == 1
-    s.elapsed = 1.0
+    assert s.play.cursor == 1
+    s.play.elapsed = 1.0
     dispatch(mut s, .Skip(-1))
-    assert s.cursor == 0
+    assert s.play.cursor == 0
 
     // Reveal navigates to Songs and highlights current track.
     dispatch(mut s, .Section(ARTISTS))
     dispatch(mut s, .Reveal)
-    assert s.page.id == SONGS
+    assert s.nav.page.id == SONGS
     assert selected(s) == current(s)
 
     // FolderPlay queues all songs under Folders.
     dispatch(mut s, .Section(FOLDERS))
     dispatch(mut s, .FolderPlay)
-    assert s.queue.len() == s.lib.items[SONGS].children.len()
-    assert s.playing
+    assert s.play.queue.len() == s.lib.items[SONGS].children.len()
+    assert s.play.playing
 
     // Live scrub preview updates during drag and commits on release.
     dispatch(mut s, .ScrubPreview(.Some(0.5)))
-    assert s.scrub == .Some(0.5)
+    assert s.play.scrub == .Some(0.5)
     dispatch(mut s, .ScrubPreview(.None))
-    assert s.scrub is .None
+    assert s.play.scrub is .None
     dispatch(mut s, .Scrub(0.25))
-    assert s.scrub is .None
-    assert s.seek
-    assert s.elapsed > 0.0
+    assert s.play.scrub is .None
+    assert s.play.command == .Load || s.play.command == .Seek
+    assert s.play.elapsed > 0.0
 }
 
 test "likes, volume, mute, seek and help" {
     let s = demo_state()
     // Seek/scrub are ignored when queue is empty.
     dispatch(mut s, .Seek(10.0))
-    assert !s.seek
+    assert s.play.command == .None
     dispatch(mut s, .Scrub(0.5))
-    assert !s.seek
+    assert s.play.command == .None
 
     // Toggle like on selected song in demo mode.
     dispatch(mut s, .Section(2))
@@ -187,34 +187,34 @@ test "likes, volume, mute, seek and help" {
 
     // Volume clamps to [0, 100] and unmutes.
     dispatch(mut s, .Mute)
-    assert s.muted
+    assert s.play.muted
     dispatch(mut s, .Volume(50))
-    assert !s.muted
+    assert !s.play.muted
     assert s.prefs.volume == 100
     dispatch(mut s, .Volume(-150))
     assert s.prefs.volume == 0
 
     // Help toggle and scroll.
     dispatch(mut s, .Help)
-    assert s.help
+    assert s.nav.help
     dispatch(mut s, .Step(4))
-    assert s.help_top == 4
+    assert s.nav.help_top == 4
     dispatch(mut s, .Escape)
-    assert !s.help
+    assert !s.nav.help
 }
 
 test "password masking and edit" {
     assert masked("secret") == "••••••"
     let s = State {}
-    s.login.password = "aé🍎b"
+    s.connection.login.password = "aé🍎b"
     password_edit(mut s, ui.FieldChange { operation: .Backspace, selection: ui.FieldSelection { anchor: 6, caret: 6 } })
-    assert s.login.password == "a🍎b"
-    password_edit(mut s, ui.FieldChange { operation: .ForwardDelete, selection: s.password_selection })
-    assert s.login.password == "ab"
-    password_edit(mut s, ui.FieldChange { operation: .Paste, selection: s.password_selection, text: "•é" })
-    assert s.login.password == "a•éb"
+    assert s.connection.login.password == "a🍎b"
+    password_edit(mut s, ui.FieldChange { operation: .ForwardDelete, selection: s.connection.password_selection })
+    assert s.connection.login.password == "ab"
+    password_edit(mut s, ui.FieldChange { operation: .Paste, selection: s.connection.password_selection, text: "•é" })
+    assert s.connection.login.password == "a•éb"
     password_edit(mut s, ui.FieldChange { operation: .Cut, selection: ui.FieldSelection { anchor: 9, caret: 3 } })
-    assert s.login.password == "ab"
+    assert s.connection.login.password == "ab"
 }
 
 test "mixed server paths preserve usable folders" {
@@ -233,7 +233,7 @@ test "session snapshot and restore" {
     dispatch(mut s, .Open(false))
     dispatch(mut s, .Open(false))
     dispatch(mut s, .Open(false))
-    s.elapsed = 42.5
+    s.play.elapsed = 42.5
     let saved = snapshot(s)
     let encoded = std.json.encode(saved)
     let decoded = std.json.decode<Session>(encoded) catch { std.json.Bad { .. } => Session {} }
@@ -241,10 +241,10 @@ test "session snapshot and restore" {
     let s2 = demo_state()
     restore(mut s2, decoded)
     assert s2.prefs.section == 0
-    assert s2.page.id == s.page.id
+    assert s2.nav.page.id == s.nav.page.id
     assert current(s2) == current(s)
-    assert s2.elapsed == 42.5
-    assert s2.order.len() == s.order.len()
+    assert s2.play.elapsed == 42.5
+    assert s2.play.order.len() == s.play.order.len()
 
     let a = Account { url: "https://one.example", user: "alice" }
     let b = Account { url: "https://two.example", user: "alice" }
@@ -277,8 +277,8 @@ test "demo playback advances clock and tracks" {
             let _ = playback(mut s, mut t, mut player, 1000000000)?
             let changed = playback(mut s, mut t, mut player, 2000000000)?
             assert changed
-            assert s.elapsed >= 0.9
-            s.elapsed = s.lib.items[first].seconds.to_f64()
+            assert s.play.elapsed >= 0.9
+            s.play.elapsed = s.lib.items[first].seconds.to_f64()
             let _ = playback(mut s, mut t, mut player, 2500000000)?
             true
         } catch { _ => { std.sys.Stdio.eprintln("demo playback failed"); false } }
@@ -461,23 +461,23 @@ test "state machine preserves invariants across randomized input sequence" {
             _ => .Escape
         }
         dispatch(mut s, move msg)
-        assert s.page.id < s.lib.items.len()
+        assert s.nav.page.id < s.lib.items.len()
         assert s.prefs.volume >= 0 && s.prefs.volume <= 100
-        assert s.order.len() == s.queue.len()
-        let n = s.lib.items[s.page.id].children.len()
+        assert s.play.order.len() == s.play.queue.len()
+        let n = s.lib.items[s.nav.page.id].children.len()
         if n > 0 {
-            assert s.page.pos < n
-            assert s.page.top <= s.page.pos
+            assert s.nav.page.pos < n
+            assert s.nav.page.top <= s.nav.page.pos
         }
-        if !s.order.is_empty() {
-            assert s.cursor < s.order.len()
+        if !s.play.order.is_empty() {
+            assert s.play.cursor < s.play.order.len()
         }
     }
     let saved = snapshot(s)
     let restored = demo_state()
     restore(mut restored, saved)
-    assert restored.order.len() == restored.queue.len()
-    assert restored.page.id < restored.lib.items.len()
+    assert restored.play.order.len() == restored.play.queue.len()
+    assert restored.nav.page.id < restored.lib.items.len()
 }
 
 test "rolling playback uses per-entry offsets and reports one transition" {
@@ -485,16 +485,18 @@ test "rolling playback uses per-entry offsets and reports one transition" {
         let p = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") })?
         defer mpv.Player.close(move p)
         let d = Deck {}
+        p.observe_playback(1, .Position)?
         let silence = "av://lavfi:anullsrc=d=0.35"
         audio_load(mut d, mut p, silence, silence, 0.1, true)?
         audio_next(mut d, mut p, silence)?
         p.set_paused(false)?
         let advanced = false
+        let observed = false
         for _ in 0..400 {
             match audio_poll(mut d, mut p, 10)? {
-                .Idle => {}
+                .Idle => if d.position.is_some() { observed = true }
                 .Advanced => { assert !advanced; advanced = true }
-                .Ended => { assert advanced; return }
+                .Ended => { assert advanced && observed; return }
                 .Failed => { assert false; return }
             }
         }
@@ -511,6 +513,6 @@ test "refresh stops a missing stream even with a surviving queue" {
     add_song(mut lib, subsonic.Song { id: saved.queue[1].clone(), title: "Remaining" })
     finish(mut lib)
     install_library(mut s, move lib, saved)
-    assert !s.playing && s.reset_audio && !s.reload
-    assert s.order.len() == 1 && s.elapsed == 0.0
+    assert !s.play.playing && s.play.command == .Stop
+    assert s.play.order.len() == 1 && s.play.elapsed == 0.0
 }

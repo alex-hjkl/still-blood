@@ -14,28 +14,18 @@ struct Settings {
     height: f32 = 720.0
 }
 
-struct State {
-    brand: ui.ImageId = ui.ImageId.none()
+@derive(Copy, Eq)
+enum AudioCommand { None, Stop, Load, Seek }
+
+struct ArtworkCache {
     retry: Map<str, u64> = Map.new<str, u64>()
     covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
     fetching: str = ""
     candidate: str = ""
     since: u64 = 0
-    lib: Library = library()
-    prefs: Settings = Settings {}
-    session: u64 = 0
-    api: Option<subsonic.Client> = .None
-    password_rev: u64 = 0
-    password_selection: ui.FieldSelection = ui.FieldSelection {}
-    login: Account = Account {}
-    demo: bool = false
-    remember: bool = false
-    connected: bool = false
-    loading: bool = false
-    connect: bool = false
-    forget: bool = false
-    status: str = ""
-    status_error: bool = false
+}
+
+struct Navigation {
     page: Page = Page {}
     parents: Vec<Page> = []
     query: str = ""
@@ -45,8 +35,9 @@ struct State {
     help_top: u64 = 0
     rows: u64 = 12
     wheel: f32 = 0.0
-    pending: str = ""
-    like: str = ""
+}
+
+struct Playback {
     queue: Vec<u64> = []
     order: Vec<u64> = []
     cursor: u64 = 0
@@ -54,18 +45,44 @@ struct State {
     elapsed: f64 = 0.0
     scrub: Option<f64> = .None
     muted: bool = false
-    reset_audio: bool = false
-    reload: bool = false
+    command: AudioCommand = .None
     prepare: bool = false
-    seek: bool = false
     rng: std.rand.Rng = std.rand.seeded(47)
 }
 
-@budget(max_heap_allocs: 0)
-fn selected(s: State) -> u64 { s.lib.items[s.page.id].children.get(s.page.pos) ?? 0 }
+struct Connection {
+    session: u64 = 0
+    api: Option<subsonic.Client> = .None
+    password_rev: u64 = 0
+    password_selection: ui.FieldSelection = ui.FieldSelection {}
+    login: Account = Account {}
+    remember: bool = false
+    connected: bool = false
+    loading: bool = false
+    connect: bool = false
+    forget: bool = false
+    pending: str = ""
+    like: str = ""
+}
+
+struct State {
+    connection: Connection = Connection {}
+    play: Playback = Playback {}
+    nav: Navigation = Navigation {}
+    art: ArtworkCache = ArtworkCache {}
+    brand: ui.ImageId = ui.ImageId.none()
+    lib: Library = library()
+    prefs: Settings = Settings {}
+    demo: bool = false
+    status: str = ""
+    status_error: bool = false
+}
 
 @budget(max_heap_allocs: 0)
-fn current(s: State) -> u64 { s.order.get(s.cursor) ?? 0 }
+fn selected(s: State) -> u64 { s.lib.items[s.nav.page.id].children.get(s.nav.page.pos) ?? 0 }
+
+@budget(max_heap_allocs: 0)
+fn current(s: State) -> u64 { s.play.order.get(s.play.cursor) ?? 0 }
 
 @budget(max_heap_allocs: 0)
 fn locate(rows: [u64], id: u64) -> u64 {
@@ -75,58 +92,57 @@ fn locate(rows: [u64], id: u64) -> u64 {
 
 @budget(max_heap_allocs: 0)
 fn adjust(mut s: State, pos: i64) {
-    let n = s.lib.items[s.page.id].children.len()
-    s.page.pos = std.num.clamp(pos, 0, std.num.max(0, n.to_i64() - 1)).to_u64()
-    let last = std.num.max(n, s.rows) - s.rows
-    s.page.top = std.num.min(s.page.top, last)
-    if s.page.pos < s.page.top { s.page.top = s.page.pos }
-    if s.page.pos >= s.page.top + s.rows { s.page.top = s.page.pos + 1 - s.rows }
+    let n = s.lib.items[s.nav.page.id].children.len()
+    s.nav.page.pos = std.num.clamp(pos, 0, std.num.max(0, n.to_i64() - 1)).to_u64()
+    let last = std.num.max(n, s.nav.rows) - s.nav.rows
+    s.nav.page.top = std.num.min(s.nav.page.top, last)
+    if s.nav.page.pos < s.nav.page.top { s.nav.page.top = s.nav.page.pos }
+    if s.nav.page.pos >= s.nav.page.top + s.nav.rows { s.nav.page.top = s.nav.page.pos + 1 - s.nav.rows }
 }
 
 fn section(mut s: State, i: u64) {
     s.prefs.section = i
-    s.parents.clear()
-    s.page = Page { id: i }
-    s.query = ""
-    s.editing = false
+    s.nav.parents.clear()
+    s.nav.page = Page { id: i }
+    s.nav.query = ""
+    s.nav.editing = false
 }
 
 fn back(mut s: State) {
-    if s.page.id == SEARCH { s.query = "" }
-    if !s.parents.is_empty() { s.page = s.parents.pop() ?? Page {} }
+    if s.nav.page.id == SEARCH { s.nav.query = "" }
+    if !s.nav.parents.is_empty() { s.nav.page = s.nav.parents.pop() ?? Page {} }
 }
 
 fn update_query(mut s: State, move text: str) {
-    while !s.query.is_empty() && s.page.id != SEARCH && !s.parents.is_empty() { back(mut s) }
+    while !s.nav.query.is_empty() && s.nav.page.id != SEARCH && !s.nav.parents.is_empty() { back(mut s) }
     if text.is_empty() {
-        if s.page.id == SEARCH { back(mut s) }
+        if s.nav.page.id == SEARCH { back(mut s) }
         return
     }
-    if s.page.id != SEARCH { s.parents.push(s.page) }
-    s.page = Page { id: SEARCH }
-    s.query = move text
-    search(mut s.lib, s.query)
+    if s.nav.page.id != SEARCH { s.nav.parents.push(s.nav.page) }
+    s.nav.page = Page { id: SEARCH }
+    s.nav.query = move text
+    search(mut s.lib, s.nav.query)
 }
 
 fn reorder(mut s: State, id: u64) {
-    s.order = s.queue.clone()
-    s.cursor = locate(s.order, id)
-    if s.prefs.shuffle && !s.order.is_empty() {
-        s.order[s.cursor] = s.order[0]
-        s.order[0] = id
-        s.cursor = 0
-        let n = s.order.len()
-        s.rng.shuffle(mut s.order.items.slice_mut(1, n))
+    s.play.order = s.play.queue.clone()
+    s.play.cursor = locate(s.play.order, id)
+    if s.prefs.shuffle && !s.play.order.is_empty() {
+        s.play.order[s.play.cursor] = s.play.order[0]
+        s.play.order[0] = id
+        s.play.cursor = 0
+        let n = s.play.order.len()
+        s.play.rng.shuffle(mut s.play.order.items.slice_mut(1, n))
     }
-    s.prepare = true
+    s.play.prepare = true
 }
 
 fn start(mut s: State) {
-    s.elapsed = 0.0
-    s.scrub = .None
-    s.playing = true
-    s.reload = true
-    s.seek = false
+    s.play.elapsed = 0.0
+    s.play.scrub = .None
+    s.play.playing = true
+    s.play.command = .Load
     s.status = ""
 }
 
@@ -135,22 +151,22 @@ fn open_item(mut s: State, play: bool) {
     if id == 0 { return }
     let track = s.lib.items[id].kind == .Track
     if !track && !play {
-        s.parents.push(s.page)
-        s.page = Page { id }
+        s.nav.parents.push(s.nav.page)
+        s.nav.page = Page { id }
         return
     }
     let songs: Vec<u64> = []
-    let folder = s.page.id == FOLDERS || s.lib.items[s.page.id].kind == .Folder
-    if track && play && folder { collect(s.lib, s.page.id, mut songs) }
+    let folder = s.nav.page.id == FOLDERS || s.lib.items[s.nav.page.id].kind == .Folder
+    if track && play && folder { collect(s.lib, s.nav.page.id, mut songs) }
     else if track {
-        for row in s.lib.items[s.page.id].children {
+        for row in s.lib.items[s.nav.page.id].children {
             if s.lib.items[row].kind == .Track { songs.push(row) }
         }
     } else { collect(s.lib, id, mut songs) }
     if songs.is_empty() { return }
-    let from_start = play && (folder || s.page.id == LIKED || s.lib.items[s.page.id].kind == .Album)
+    let from_start = play && (folder || s.nav.page.id == LIKED || s.lib.items[s.nav.page.id].kind == .Album)
     let target = if track && !from_start { id } else { songs[0] }
-    s.queue = move songs
+    s.play.queue = move songs
     reorder(mut s, target)
     start(mut s)
 }
@@ -162,21 +178,21 @@ fn set_like(mut s: State, id: u64, yes: bool) {
     else {
         let i = locate(s.lib.items[LIKED].children, id)
         let _ = s.lib.items[LIKED].children.try_remove(i)
-        adjust(mut s, s.page.pos.to_i64())
+        adjust(mut s, s.nav.page.pos.to_i64())
     }
 }
 
 fn toggle_like(mut s: State, id: u64) {
-    if id == 0 || s.lib.items[id].kind != .Track || !s.pending.is_empty() || s.loading { return }
+    if id == 0 || s.lib.items[id].kind != .Track || !s.connection.pending.is_empty() || s.connection.loading { return }
     if s.demo { set_like(mut s, id, !s.lib.items[id].liked); return }
-    s.pending = s.lib.items[id].id.clone()
-    s.like = s.pending.clone()
+    s.connection.pending = s.lib.items[id].id.clone()
+    s.connection.like = s.connection.pending.clone()
 }
 
 fn advance(mut s: State, delta: i64) {
-    if s.order.is_empty() { return }
-    if delta < 0 && (s.elapsed > 3.0 || s.cursor == 0) { s.elapsed = 0.0; s.seek = true; return }
-    if delta > 0 && s.cursor + 1 >= s.order.len() { return }
-    s.cursor = (s.cursor.to_i64() + delta).to_u64()
+    if s.play.order.is_empty() { return }
+    if delta < 0 && (s.play.elapsed > 3.0 || s.play.cursor == 0) { s.play.elapsed = 0.0; if s.play.command != .Load { s.play.command = .Seek }; return }
+    if delta > 0 && s.play.cursor + 1 >= s.play.order.len() { return }
+    s.play.cursor = (s.play.cursor.to_i64() + delta).to_u64()
     start(mut s)
 }

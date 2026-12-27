@@ -13,7 +13,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { ctrl: true }
     let plain = ui.Mods {}
     v.key(.Char { ch: 'q' }, cmd, .Quit)
-    if !s.connected {
+    if !s.connection.connected {
         v.key(.Enter, plain, .Connect)
         v.key(.Escape, plain, .ClearStatus)
         return
@@ -22,7 +22,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'b' }, cmd, .Compact)
     v.key(.Char { ch: 'f' }, cmd, .Find)
     for i in 0..5u64 { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Section(i)) }
-    if s.editing {
+    if s.nav.editing {
         v.key(.Enter, plain, .Done)
         return
     }
@@ -53,7 +53,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'f' }, plain, .Like(0))
     v.key(.Char { ch: 'f' }, shift, .Like(0))
     v.key(.Char { ch: 'F' }, shift, .Like(0))
-    if s.help { return }
+    if s.nav.help { return }
     v.key(.Char { ch: '/' }, plain, .Find)
     v.key(.Enter, plain, .Open(false))
     v.key(.Enter, shift, .Open(true))
@@ -65,7 +65,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'g' }, plain, .G)
     v.key(.Char { ch: 'g' }, shift, .Edge(true))
     v.key(.Char { ch: 'G' }, shift, .Edge(true))
-    let page = s.rows.to_i64()
+    let page = s.nav.rows.to_i64()
     v.key(.Char { ch: 'd' }, ctrl, .Step(page / 2))
     v.key(.Char { ch: 'u' }, ctrl, .Step(-page / 2))
     v.key(.Char { ch: 'f' }, ctrl, .Step(page))
@@ -79,27 +79,27 @@ fn keys(s: State, mut v: ui.View<Msg>) {
 }
 
 fn step(mut s: State, delta: i64) {
-    if s.help {
-        let shown = std.num.max(6u64, std.num.min(14u64, s.rows)).to_i64()
-        s.help_top = std.num.clamp(s.help_top.to_i64() + delta, 0, std.num.max(0, 20 - shown)).to_u64()
-    } else { adjust(mut s, s.page.pos.to_i64() + delta) }
+    if s.nav.help {
+        let shown = std.num.max(6u64, std.num.min(14u64, s.nav.rows)).to_i64()
+        s.nav.help_top = std.num.clamp(s.nav.help_top.to_i64() + delta, 0, std.num.max(0, 20 - shown)).to_u64()
+    } else { adjust(mut s, s.nav.page.pos.to_i64() + delta) }
 }
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let gg = s.first_g
-    s.first_g = false
+    let gg = s.nav.first_g
+    s.nav.first_g = false
     match move msg {
         .Step(n) => step(mut s, n)
         .Wheel(dy) => {
-            s.wheel += dy
-            let n = (s.wheel / 36.0).to_i64()
-            s.wheel -= n.to_f32() * 36.0
+            s.nav.wheel += dy
+            let n = (s.nav.wheel / 36.0).to_i64()
+            s.nav.wheel -= n.to_f32() * 36.0
             step(mut s, n)
         }
         .Edge(end) => adjust(mut s, if end { std.i64.MAX } else { 0 })
-        .G => if gg { adjust(mut s, 0) } else { s.first_g = true }
+        .G => if gg { adjust(mut s, 0) } else { s.nav.first_g = true }
         .Section(i) => {
-            s.help = false
+            s.nav.help = false
             section(mut s, i)
             cmds.focus(ui.Id.none())
         }
@@ -107,48 +107,48 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Open(play) => open_item(mut s, play)
         .Pick(p) => {
             if p.id == selected(s) && p.id != 0 { open_item(mut s, false) }
-            else if p.id != s.page.id { back(mut s) }
-            if s.page.id == p.id {
+            else if p.id != s.nav.page.id { back(mut s) }
+            if s.nav.page.id == p.id {
                 adjust(mut s, p.pos.to_i64())
                 open_item(mut s, false)
             }
         }
         .Find => {
-            s.help = false
-            s.editing = true
+            s.nav.help = false
+            s.nav.editing = true
             cmds.focus(ui.key("root").child("app").child("top").child("query"))
         }
-        .Focus(value) => s.editing = value
+        .Focus(value) => s.nav.editing = value
         .Query(value) => update_query(mut s, move value)
         .ClearQuery => {
             update_query(mut s, "")
-            s.editing = true
+            s.nav.editing = true
             cmds.focus(ui.key("root").child("app").child("top").child("query"))
         }
-        .Done | .Escape if s.editing => { s.editing = false; cmds.focus(ui.Id.none()) }
+        .Done | .Escape if s.nav.editing => { s.nav.editing = false; cmds.focus(ui.Id.none()) }
         .Done => {}
         .Escape => {
-            if s.help { s.help = false }
-            else if !s.query.is_empty() { update_query(mut s, "") }
+            if s.nav.help { s.nav.help = false }
+            else if !s.nav.query.is_empty() { update_query(mut s, "") }
             else { s.status = ""; s.status_error = false; back(mut s) }
         }
         .ClearStatus => { s.status = ""; s.status_error = false }
-        .Help => { s.help = !s.help; s.help_top = 0 }
+        .Help => { s.nav.help = !s.nav.help; s.nav.help_top = 0 }
         .Compact => s.prefs.compact = !s.prefs.compact
         .Theme => s.prefs.light = !s.prefs.light
         .Quit => cmds.quit()
-        .Refresh => if !s.demo && !s.loading && s.pending.is_empty() { s.connect = true }
+        .Refresh => if !s.demo && !s.connection.loading && s.connection.pending.is_empty() { s.connection.connect = true }
         .Play => {
-            if current(s) != 0 { s.playing = !s.playing }
-            else if !s.help { open_item(mut s, false) }
+            if current(s) != 0 { s.play.playing = !s.play.playing }
+            else if !s.nav.help { open_item(mut s, false) }
         }
         .Skip(delta) => advance(mut s, delta)
         .Shuffle => { s.prefs.shuffle = !s.prefs.shuffle; reorder(mut s, current(s)) }
         .Like(id) => {
-            let target = if id != 0 { id } else if current(s) != 0 || s.help { current(s) } else { selected(s) }
+            let target = if id != 0 { id } else if current(s) != 0 || s.nav.help { current(s) } else { selected(s) }
             toggle_like(mut s, target)
         }
-        .Gain(n) => { s.muted = false; s.prefs.volume = n }
+        .Gain(n) => { s.play.muted = false; s.prefs.volume = n }
         .Reveal => {
             let id = current(s)
             if id != 0 {
@@ -159,39 +159,39 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .FolderPlay => {
             let songs: Vec<u64> = []
-            collect(s.lib, s.page.id, mut songs)
+            collect(s.lib, s.nav.page.id, mut songs)
             if !songs.is_empty() {
                 let first = songs[0]
-                s.queue = move songs
+                s.play.queue = move songs
                 reorder(mut s, first)
                 start(mut s)
             }
         }
-        .Volume(delta) => { s.muted = false; s.prefs.volume = std.num.clamp(s.prefs.volume + delta, 0, 100) }
-        .Mute => s.muted = !s.muted
+        .Volume(delta) => { s.play.muted = false; s.prefs.volume = std.num.clamp(s.prefs.volume + delta, 0, 100) }
+        .Mute => s.play.muted = !s.play.muted
         .Seek(delta) => {
             if current(s) != 0 {
                 let duration = s.lib.items[current(s)].seconds.to_f64()
-                s.elapsed = std.num.clamp(s.elapsed + delta, 0.0, duration)
-                s.seek = true
+                s.play.elapsed = std.num.clamp(s.play.elapsed + delta, 0.0, duration)
+                if s.play.command != .Load { s.play.command = .Seek }
             }
         }
         .ScrubPreview(value) => {
-            s.scrub = if current(s) != 0 { value } else { .None }
+            s.play.scrub = if current(s) != 0 { value } else { .None }
         }
         .Scrub(fraction) => {
-            s.scrub = .None
+            s.play.scrub = .None
             if current(s) != 0 {
-                s.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
-                s.seek = true
+                s.play.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
+                if s.play.command != .Load { s.play.command = .Seek }
             }
         }
-        .Url(value) => if !s.loading { s.login.url = move value }
-        .User(value) => if !s.loading { s.login.user = move value }
-        .Password(value) => if !s.loading { password_edit(mut s, move value) }
-        .Remember => s.remember = !s.remember
-        .Connect => if !s.loading { s.connect = true }
-        .Forget => if !s.loading && !s.demo { s.forget = true }
+        .Url(value) => if !s.connection.loading { s.connection.login.url = move value }
+        .User(value) => if !s.connection.loading { s.connection.login.user = move value }
+        .Password(value) => if !s.connection.loading { password_edit(mut s, move value) }
+        .Remember => s.connection.remember = !s.connection.remember
+        .Connect => if !s.connection.loading { s.connection.connect = true }
+        .Forget => if !s.connection.loading && !s.demo { s.connection.forget = true }
     }
     move cmds
 }

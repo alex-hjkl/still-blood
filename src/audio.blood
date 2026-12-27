@@ -2,11 +2,13 @@ namespace still
 
 @derive(Copy)
 struct Deck {
+    position: Option<f64> = .None
     priv current: Option<mpv.EntryId> = .None
     priv prepared: Option<mpv.EntryId> = .None
 }
 
 fn audio_load(mut d: Deck, mut p: mpv.Player, url: str, next: str, start: f64, paused: bool) needs { mpv.Native } fails { mpv.Error } {
+    d.position = .None
     p.set_paused(true)?
     let opts = mpv.LoadOptions { start: if start > 0.0 { .Some(start) } else { .None } }
     d.current = .Some(p.load_with(url, opts)?)
@@ -28,9 +30,12 @@ fn audio_poll(mut d: Deck, mut p: mpv.Player, wait_ms: u32) -> PlaybackEvent nee
     loop {
         let .Some(event) = p.wait(wait_ms) else { return .Idle }
         match event {
+            .Value { token: 1, result: .Ok(.Real(seconds)) } => d.position = .Some(seconds)
+            .StartFile(id) if d.current == .Some(id) => d.position = .None
             .EndFile { id, reason } => {
                 // A replaced track can still have events waiting in the queue.
                 if d.current != .Some(id) { continue }
+                d.position = .None
                 d.current = .None
                 if reason is .Eof {
                     if d.prepared is .None { return .Ended }
