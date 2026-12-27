@@ -37,41 +37,57 @@ test "demo catalog structure and sorting" {
 test "library indexing deduplicates and builds folder hierarchy" {
     let lib = library()
     add_song(mut lib, subsonic.Song {
-        id: "s1", title: "Second", artist: .Some("Artist A"), album: .Some("Album X"),
-        path: .Some("Library\\Sub\\02.flac"), disc_number: .Some(1), track: .Some(2),
+        id: "s1", title: "Zeta", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/Sub/02-zeta.flac"), disc_number: .Some(1), track: .Some(2),
         year: .Some(2020), duration: .Some(180), suffix: .Some("FLAC"), bit_rate: .Some(950)
     })
     add_song(mut lib, subsonic.Song {
         id: "s1", title: "Duplicate", artist: .Some("Artist A"), album: .Some("Album X"),
-        path: .Some("Library/Sub/02.flac"), track: .Some(2), year: .Some(2020), duration: .Some(180)
+        path: .Some("/Library/Sub/02-zeta.flac"), track: .Some(2), year: .Some(2020), duration: .Some(180)
     })
     add_song(mut lib, subsonic.Song {
-        id: "s2", title: "First", artist: .Some("Artist A"), album: .Some("Album X"),
-        path: .Some("/Library/01.flac"), disc_number: .Some(1), track: .Some(1),
+        id: "s2", title: "Alpha", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/02-alpha.flac"), disc_number: .Some(1), track: .Some(1),
         year: .Some(2020), duration: .Some(210), starred: .Some("2026-01-01T00:00:00Z")
+    })
+    add_song(mut lib, subsonic.Song {
+        id: "s3", title: "Zzz First File", artist: .Some("Artist B"), album: .Some("Album Y"),
+        path: .Some("/Library/01-first.flac"), disc_number: .Some(1), track: .Some(1),
+        year: .Some(2021), duration: .Some(190)
     })
     add_song(mut lib, subsonic.Song {
         id: "v1", title: "Video", is_video: true
     })
     finish(mut lib)
 
-    assert !lib.real_paths
-    assert lib.items[SONGS].children.len() == 2
+    assert lib.real_paths
+    assert lib.items[SONGS].children.len() == 3
     assert lib.items[LIKED].children.len() == 1
     let album = lib.items[ALBUMS].children[0]
     assert lib.items[lib.items[album].children[0]].id == "s2"
     assert lib.items[lib.items[album].children[1]].id == "s1"
 
-    // Folders come before tracks inside the same directory.
+    // Folders come before tracks, and tracks inside a folder sort by disk filename.
     let root_folder = lib.items[FOLDERS].children[0]
     assert lib.items[root_folder].title == "Library"
-    assert lib.items[root_folder].children.len() == 2
+    assert lib.items[root_folder].children.len() == 3
     assert lib.items[lib.items[root_folder].children[0]].kind == .Folder
-    assert lib.items[lib.items[root_folder].children[1]].kind == .Track
+    assert lib.items[lib.items[root_folder].children[1]].id == "s3"
+    assert lib.items[lib.items[root_folder].children[2]].id == "s2"
+    assert file_name(lib.items[lib.items[root_folder].children[1]].path) == "01-first.flac"
 
     let all: Vec<u64> = []
     collect(lib, root_folder, mut all)
-    assert all.len() == 2
+    assert all.len() == 3
+
+    // Relative (fake) paths disable the folder tree until Report Real Path is enabled.
+    let fake = library()
+    add_song(mut fake, subsonic.Song {
+        id: "f1", title: "Fake", path: .Some("Artist/Album/01.flac")
+    })
+    finish(mut fake)
+    assert !fake.real_paths
+    assert fake.items[FOLDERS].children.is_empty()
 }
 
 test "navigation, search restore, gg and G" {

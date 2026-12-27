@@ -19,6 +19,7 @@ struct Item {
     artist: str = ""
     album: str = ""
     path: str = ""
+    path_key: str = ""
     format: str = ""
     cover: str = ""
     year: i64 = 0
@@ -51,6 +52,24 @@ fn group(mut lib: Library, parent: u64, move item: Item) -> u64 {
     i
 }
 
+fn file_name(path: str) -> str {
+    let norm = path.replace("\\", "/")
+    let parts = norm.split("/")
+    if parts.is_empty() { return "" }
+    parts[parts.len() - 1].clone()
+}
+
+fn is_real_path(path: str) -> bool {
+    if path.is_empty() || path.ends_with("/") || path.ends_with("\\") { return false }
+    let norm = path.replace("\\", "/")
+    let absolute = norm.starts_with("/") || (norm.len() >= 3 && norm[1..3] == ":/")
+    if !absolute { return false }
+    for part in norm.split("/") {
+        if part == "." || part == ".." { return false }
+    }
+    true
+}
+
 fn add_song(mut lib: Library, song: subsonic.Song) {
     if song.is_video || song.is_dir || lib.ids.contains("t:${song.id}") { return }
     let artist = song.artist ?? "Unknown artist"
@@ -63,17 +82,18 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
     let b = group(mut lib, a, Item { kind: .Album, title: album.clone(), artist: owner.clone(), year, id: "b:$record" })
     if b == before { lib.items[ALBUMS].children.push(b) }
     let path = song.path ?? ""
-    if !path.is_empty() && !path.starts_with("/") && !path.contains(":/") && !path.contains(":\\") {
-        lib.real_paths = false
-    }
-    let parts = path.replace("\\", "/").split("/")
+    let valid_path = is_real_path(path)
+    if !valid_path { lib.real_paths = false }
     let dir = FOLDERS
-    let folder_path = ""
-    for i in 0..(parts.len() - 1) {
-        let name = parts[i].clone()
-        if name.is_empty() { continue }
-        folder_path.push("/$name")
-        dir = group(mut lib, dir, Item { kind: .Folder, title: name.clone(), id: "d:$folder_path" })
+    if valid_path {
+        let parts = path.replace("\\", "/").split("/")
+        let folder_path = ""
+        for i in 0..(parts.len() - 1) {
+            let name = parts[i].clone()
+            if name.is_empty() { continue }
+            folder_path.push("/$name")
+            dir = group(mut lib, dir, Item { kind: .Folder, title: name.clone(), id: "d:$folder_path" })
+        }
     }
     let suffix = song.suffix ?? ""
     let rate = song.bit_rate ?? 0
@@ -81,30 +101,37 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
     let _ = lib.ids.insert("t:${song.id}", ix)
     lib.items.push(Item {
         kind: .Track, title: song.title.clone(), cover: (song.cover_art ?? "").clone(), id: song.id.clone(), year,
-        artist: artist.clone(), album: album.clone(), path: path.clone(),
+        artist: artist.clone(), album: album.clone(), path: path.clone(), path_key: std.text.lower(path),
         key: std.text.lower(song.title), format: if rate > 0 { "$suffix   ·   $rate kbps" } else { suffix.clone() },
         disc: song.disc_number ?? 0, number: song.track ?? 0,
         seconds: song.duration ?? 0, liked: song.starred.is_some()
     })
-    for parent in [SONGS, b, dir] { lib.items[parent].children.push(ix) }
+    lib.items[SONGS].children.push(ix)
+    lib.items[b].children.push(ix)
+    if valid_path { lib.items[dir].children.push(ix) }
     if song.starred.is_some() { lib.items[LIKED].children.push(ix) }
 }
 
-fn compare(a: Item, b: Item, parent: Kind) -> Ordering {
+fn compare(a: Item, b: Item, parent: Kind, is_folders: bool) -> Ordering {
     if parent == .Artist && a.year != b.year { return a.year.cmp(b.year) }
     if parent == .Album {
         if a.disc != b.disc { return a.disc.cmp(b.disc) }
         if a.number != b.number { return a.number.cmp(b.number) }
     }
     if a.kind != b.kind { return if a.kind == .Folder { .Less } else { .Greater } }
+    if (parent == .Folder || is_folders) && a.kind == .Track {
+        return a.path_key.cmp(b.path_key)
+    }
     a.key.cmp(b.key)
 }
 
 fn finish(mut lib: Library) {
+    if !lib.real_paths { lib.items[FOLDERS].children.clear() }
     for i in 0..lib.items.len() {
         if lib.items[i].children.len() < 2 { continue }
         let rows = std.mem.replace(mut lib.items[i].children, [])
-        rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind) })
+        let is_folders = i == FOLDERS
+        rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind, is_folders) })
         lib.items[i].children = move rows
     }
 }

@@ -116,7 +116,11 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
         } else {
             icon(mut v, "glyph", if playing { "waveform" } else { symbol(s.lib.items[id].kind) }, if active || playing { c } else { p.muted }, 13.0)
         }
-        v.text_box("name", s.lib.items[id].title, .Fill, .Hug, font(mut v, c, 14.0, active))
+        let in_folder = page.id == FOLDERS || s.lib.items[page.id].kind == .Folder
+        let row_title = if track && in_folder && !s.lib.items[id].path.is_empty() {
+            file_name(s.lib.items[id].path)
+        } else { s.lib.items[id].title.clone() }
+        v.text_box("name", row_title, .Fill, .Hug, font(mut v, c, 14.0, active))
         if track {
             if side == 0 && s.parents.is_empty() && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
                 v.text_box("by", s.lib.items[id].artist, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
@@ -144,12 +148,14 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
             label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 12.0)
         }
         if side == 0 && page.id == FOLDERS && !s.demo && !s.lib.real_paths && !s.lib.items[SONGS].children.is_empty() {
-            let hint_style = v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0) })
-            v.row("realpathRow", ui.Box { style: hint_style }) { mut v =>
-                v.text_box("realpath", "Enable Report Real Path for StillBlood in Navidrome → Players, then press r.", .Fill, .Hug, font(mut v, p.muted, 12.0, false))
+            let hint_style = v.style(ui.Style { bg: .Some(p.panel), radius: 8.0, pad: ui.Insets.all(14.0) })
+            v.col("realpathRow", ui.Box { style: hint_style, gap: 6.0 }) { mut v =>
+                v.text_box("h1", "Real disk paths are not enabled", .Fill, .Hug, font(mut v, p.ink, 14.0, true))
+                v.text_box("h2", "Enable Report Real Path for StillBlood in Navidrome → Players, then press r to refresh.", .Fill, .Hug, font(mut v, p.muted, 13.0, false))
             }
+        } else if count == 0 {
+            label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0)
         }
-        if count == 0 { label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0) }
         for i in page.top..std.num.min(count, page.top + s.rows) {
             row(mut v, s, p, page, i, s.lib.items[page.id].children[i], side)
         }
