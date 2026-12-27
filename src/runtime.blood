@@ -22,7 +22,7 @@ fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Fs, ui.WindowHost
     ui.ImageId.none()
 }
 
-fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
+fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, covers: std.sync.Channel<Job>, likes: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
     needs { ui.desktop.CredentialHost, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
     if s.forget {
@@ -37,7 +37,7 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
         }
         let prefs = s.prefs
         let brand = s.brand
-        s = State { prefs, brand }
+        s = State { prefs, brand, session: s.session + 1 }
         if !cleared || !removed {
             s.status = "Could not remove all saved data."
             s.status_error = true
@@ -53,7 +53,15 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
             s.status_error = true
             return true
         }
-        let _ = jobs.send(.Scan(s.login.clone()))
+        let api = client(s.login) catch {
+            err => {
+                s.status = scan_message(err)
+                s.status_error = true
+                return true
+            }
+        }
+        let _ = jobs.send(.Scan(api.clone()))
+        s.api = .Some(move api)
         s.loading = true
         s.status = "Connecting…"
         s.status_error = false
@@ -62,13 +70,16 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
     if !s.like.is_empty() {
         let id = std.mem.replace(mut s.like, "")
         let row = s.lib.ids.lookup("t:$id") ?? 0
-        let _ = jobs.send(.Like { id: move id, value: !s.lib.items[row].liked })
+        if s.api is .Some(api) {
+            let _ = likes.send(.Like { session: s.session, api: api.clone(), id: move id, value: !s.lib.items[row].liked })
+        }
     }
     loop {
         let .Ok { value } = replies.try_recv() else { break }
         changed = true
         match move value {
-            .Cover { id, bitmap } => {
+            .Cover { session, id, bitmap } => {
+                if session != s.session { continue }
                 s.fetching = ""
                 if !s.connected { continue }
                 if s.covers.len() >= 12 {
@@ -82,12 +93,13 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
                 let _ = s.covers.insert(move id, img)
             }
             .Progress(n) => { s.status = "Indexing $n songs…"; s.status_error = false }
-            .Failed => {
+            .Failed(message) => {
                 s.loading = false
-                s.status = "Connection failed. Check URL, credentials and network."
+                s.status = move message
                 s.status_error = true
             }
-            .Liked { id, value, ok } => {
+            .Liked { session, id, value, ok } => {
+                if session != s.session { continue }
                 if !s.connected { continue }
                 s.pending = ""
                 if ok {
@@ -127,7 +139,7 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
             if key != s.candidate { s.candidate = key.clone(); s.since = now }
             if now - s.since >= 150000000 {
                 s.fetching = key.clone()
-                let _ = jobs.send(.Cover(move key))
+                if s.api is .Some(api) { let _ = covers.send(.Cover(api.clone(), s.session, move key)) }
             }
             break
         }
@@ -145,7 +157,7 @@ struct Transport {
 
 fn stream(s: State, index: u64) -> str needs { std.sys.Random } fails { subsonic.Error } {
     if index >= s.order.len() { return "" }
-    let c = client(s.login)?
+    let .Some(c) = s.api else { fail .InvalidConfig { detail: "No active connection" } }
     c.stream_url(s.lib.items[s.order[index]].id, subsonic.StreamOptions {})?
 }
 
@@ -181,16 +193,16 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
         return true
     }
     if !t.loaded { return false }
-    let event = audio_poll(mut t.deck, mut player)?
-    if event == 3 {
+    let event = audio_poll(mut t.deck, mut player, 0)?
+    if event == .Failed {
         s.status = "Playback failed. Press Space to retry."
         s.status_error = true
         s.playing = false
         t.loaded = false
         return true
     }
-    if event == 2 { t.loaded = false; ended(mut s); return true }
-    if event == 1 {
+    if event == .Ended { t.loaded = false; ended(mut s); return true }
+    if event == .Advanced {
         ended(mut s)
         s.reload = false
         s.prepare = true
@@ -206,5 +218,5 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
         t.last = now
         return true
     }
-    event != 0
+    event != .Idle
 }

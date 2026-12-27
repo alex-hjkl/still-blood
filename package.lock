@@ -82,10 +82,9 @@ Lock {
     LockedDep {
       name: "mpv"
       url: "https://github.com/alex-hjkl/blood-mpv.git"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "165cc48bb2011e8be5cdf46b4f2945a734e214d6"
-      hash: "blake3:04ddbf5babc6e5aba1519e7c63dab435611efcef95f23cd532e296ee1eb15375"
+      version: "0.2.0"
+      commit: "73c8ff03ec50e9ffee319f819b3ec075d7c61919"
+      hash: "blake3:0e7c89afbff867962e7a022a026e5a810baff36af022ce1b1f4c39e4116524b5"
       allow_ffi: true
     }
     LockedDep {
@@ -100,10 +99,9 @@ Lock {
     LockedDep {
       name: "subsonic"
       url: "https://github.com/alex-hjkl/blood-subsonic.git"
-      version: "0.2.0"
-      ref: "refs/tags/v0.2.0"
-      commit: "7260705eeaa7efc22e197ad0fd3043b2c9610f2a"
-      hash: "blake3:565c1c4ad8b2394f0efc5c84a3f514a4c07af46412e390d5e5ced81d23d0b562"
+      version: "0.3.0"
+      commit: "b97be0ec61da74f9668a1bb554ed25d9e6d4162c"
+      hash: "blake3:3fd6b717fd78b680f6aa164ce9542fbea2c355addc0bd055ed109783e695e1bb"
       deps: ["http"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
     }

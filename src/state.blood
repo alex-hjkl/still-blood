@@ -22,6 +22,8 @@ struct State {
     since: u64 = 0
     lib: Library = library()
     prefs: Settings = Settings {}
+    session: u64 = 0
+    api: Option<subsonic.Client> = .None
     login: Account = Account {}
     demo: bool = false
     remember: bool = false

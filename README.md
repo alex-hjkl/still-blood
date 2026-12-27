@@ -13,7 +13,7 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 - **Gapless playback & queue controls**: Streams authenticated tracks via `libmpv` with next-track prefetching, shuffle without restarting the current track, seek/scrubbing, volume slider, and mute.
 - **Favorites synchronization**: Like or unlike tracks from lists, folders, or the player bar with live Subsonic `star`/`unstar` sync.
 - **Persistent sessions & Keychain storage**: Saves preferences (`settings.json`), per-account playback queue/position/navigation trail (`queue-<id>.json`), and optional login credentials in the macOS Keychain.
-- **Themes & responsive layout**: Catppuccin Macchiato (dark) and Latte (light) palettes synced with native window chrome, plus compact and expanded sidebar modes.
+- **Themes & responsive layout**: Dark and light palettes synced with native window chrome, plus compact and expanded sidebar modes.
 - **Demo mode**: Explore the full interface and playback controls offline with a generated 23-artist catalog (`--demo`).
 
 ## Prerequisites
@@ -21,6 +21,8 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 - [Blood](https://blood-lang.org/) `0.0.25`
 - `libmpv` (on macOS: `brew install mpv`)
 - Xcode Command Line Tools on macOS
+
+The manifest and lockfile pin exact Git revisions of blood-mpv 0.2.0 and blood-subsonic 0.3.0. No sibling checkouts are required.
 
 ## Build and Run
 
@@ -96,7 +98,7 @@ Demo mode does not overwrite saved settings or queues.
 - [`src/state.blood`](src/state.blood) — Pure application state, selection/scroll window math, queue/shuffle management, and track liking.
 - [`src/input.blood`](src/input.blood) — Keyboard shortcut bindings and message reducer (`on`).
 - [`src/view.blood`](src/view.blood) & [`src/shell.blood`](src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
-- [`src/server.blood`](src/server.blood) — Background worker talking to Navidrome via `blood-subsonic` (`search3` pagination, `getCoverArt` + `image.decode`, `star`/`unstar`).
+- [`src/server.blood`](src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Late cover and favorite responses are scoped to their login session.
 - [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art LRU cache, and `libmpv` transport state machine.
 - [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (`load`, `append`, `EndFile` tracking).
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.

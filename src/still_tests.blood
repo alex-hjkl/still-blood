@@ -295,6 +295,8 @@ priv layer LoopbackSubsonic: http.Exchange {
         match req.route_id {
             1u32 => {
                 if query.contains("songOffset=0") {
+                    .Reply(test_json(r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[{"id":"video","isVideo":true,"title":"Skipped"}]}}}"#))
+                } else if query.contains("songOffset=1") {
                     .Reply(test_json(r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[{"id":"t1","title":"Drift","artist":"Fenn","album":"Waterline","track":1,"year":2024,"duration":180,"path":"/Music/Fenn/Waterline/01.flac","coverArt":"cov1","suffix":"flac"}]}}}"#))
                 } else {
                     .Reply(test_json(r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[]}}}"#))
@@ -359,7 +361,8 @@ test "worker scans library, likes track and decodes cover art over loopback" {
                 handle.release()
             }
             let url = "http://127.0.0.1:${handle.port()}"
-            let _ = requests.send(.Scan(Account { url, user: "demo", password: "secret" }))
+            let api = client(Account { url, user: "demo", password: "secret" }) catch { _ => { assert false; return } }
+            let _ = requests.send(.Scan(api.clone()))
             let loaded = false
             loop {
                 let msg = replies.recv() catch { std.sync.ChannelClosed { .. } => break }
@@ -376,14 +379,14 @@ test "worker scans library, likes track and decodes cover art over loopback" {
             }
             assert loaded
 
-            let _ = requests.send(.Like { id: "t1", value: true })
+            let _ = requests.send(.Like { session: 9, api: api.clone(), id: "t1", value: true })
             let like_msg = replies.recv() catch { std.sync.ChannelClosed { .. } => { assert false; return } }
-            assert like_msg is .Liked { id: "t1", value: true, ok: true }
+            assert like_msg is .Liked { session: 9, id: "t1", value: true, ok: true }
 
-            let _ = requests.send(.Cover("cov1"))
+            let _ = requests.send(.Cover(move api, 9, "cov1"))
             let cover_msg = replies.recv() catch { std.sync.ChannelClosed { .. } => { assert false; return } }
             match move cover_msg {
-                .Cover { id, bitmap } => {
+                .Cover { session: 9, id, bitmap } => {
                     assert id == "cov1"
                     assert bitmap is .Some
                 }
@@ -460,4 +463,26 @@ test "state machine preserves invariants across randomized input sequence" {
     restore(mut restored, saved)
     assert restored.order.len() == restored.queue.len()
     assert restored.page.id < restored.lib.items.len()
+}
+
+test "rolling playback uses per-entry offsets and reports one transition" {
+    provide { std.sys.Host, mpv.Native } {
+        let p = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") })?
+        defer mpv.Player.close(move p)
+        let d = Deck {}
+        let silence = "av://lavfi:anullsrc=d=0.35"
+        audio_load(mut d, mut p, silence, silence, 0.1, true)?
+        audio_next(mut d, mut p, silence)?
+        p.set_paused(false)?
+        let advanced = false
+        for _ in 0..400 {
+            match audio_poll(mut d, mut p, 10)? {
+                .Idle => {}
+                .Advanced => { assert !advanced; advanced = true }
+                .Ended => { assert advanced; return }
+                .Failed => { assert false; return }
+            }
+        }
+        assert false
+    }
 }

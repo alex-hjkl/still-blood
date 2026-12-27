@@ -8,48 +8,41 @@ struct Deck {
 
 fn audio_load(mut d: Deck, mut p: mpv.Player, url: str, next: str, start: f64, paused: bool) needs { mpv.Native } fails { mpv.Error } {
     p.set_paused(true)?
-    if start > 0.0 {
-        // Scope the resume offset to this entry so the successor starts at zero.
-        let offset = "start=$start"
-        p.command(["loadfile", url, "replace", "-1", offset])?
-    } else {
-        p.load(url)?
-    }
-    d.current = .Some(p.entry_id(0)?)
-    d.prepared = .None
-    audio_next(mut d, mut p, next)?
+    let opts = mpv.LoadOptions { start: if start > 0.0 { .Some(start) } else { .None } }
+    d.current = .Some(p.load_with(url, opts)?)
+    d.prepared = if next.is_empty() { .None } else { .Some(p.append_entry(next)?) }
     p.set_paused(paused)?
 }
 
 fn audio_next(mut d: Deck, mut p: mpv.Player, next: str) needs { mpv.Native } fails { mpv.Error } {
     if d.current is .None { return }
-    p.clear_queue()?
     d.prepared = .None
-    if next.len() > 0 {
-        p.append(next)?
-        d.prepared = .Some(p.entry_id(1)?)
-    }
+    if next.is_empty() { p.clear_queue()? }
+    else { d.prepared = .Some(p.replace_next(next)?) }
 }
 
-fn audio_poll(mut d: Deck, mut p: mpv.Player) -> i64 needs { mpv.Native } fails { mpv.Error } {
+@derive(Copy, Eq)
+enum PlaybackEvent { Idle, Advanced, Ended, Failed }
+
+fn audio_poll(mut d: Deck, mut p: mpv.Player, wait_ms: u32) -> PlaybackEvent needs { mpv.Native } fails { mpv.Error } {
     loop {
-        let .Some(event) = p.poll() else { return 0 }
+        let .Some(event) = p.wait(wait_ms) else { return .Idle }
         match event {
             .EndFile { id, reason } => {
                 // A replaced track can still have events waiting in the queue.
                 if d.current != .Some(id) { continue }
                 d.current = .None
                 if reason is .Eof {
-                    if d.prepared is .None { return 2 }
+                    if d.prepared is .None { return .Ended }
                     d.current = d.prepared
                     d.prepared = .None
-                    return 1
+                    return .Advanced
                 }
                 d.prepared = .None
                 p.stop()?
-                return 3
+                return .Failed
             },
-            .Shutdown | .QueueOverflow => return 3,
+            .Shutdown | .QueueOverflow => return .Failed,
             _ => {},
         }
     }

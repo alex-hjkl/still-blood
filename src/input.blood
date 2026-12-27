@@ -186,9 +186,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 s.seek = true
             }
         }
-        .Url(value) => s.login.url = move value
-        .User(value) => s.login.user = move value
-        .Password(value) => s.login.password = move value
+        .Url(value) => if !s.loading { s.login.url = move value }
+        .User(value) => if !s.loading { s.login.user = move value }
+        .Password(value) => if !s.loading { s.login.password = move value }
         .Remember => s.remember = !s.remember
         .Connect => if !s.loading { s.connect = true }
         .Forget => if !s.loading && !s.demo { s.forget = true }

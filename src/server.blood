@@ -7,42 +7,45 @@ struct Account {
     password: str = ""
 }
 
-enum Job { Scan(Account), Cover(str), Like { id: str, value: bool }, Stop }
-enum Update { Loaded(Library), Cover { id: str, bitmap: Option<image.Image> }, Failed, Liked { id: str, value: bool, ok: bool }, Progress(u64) }
+enum Job {
+    Scan(subsonic.Client)
+    Cover(subsonic.Client, u64, str)
+    Like { session: u64, api: subsonic.Client, id: str, value: bool }
+    Stop
+}
+
+enum Update {
+    Loaded(Library)
+    Cover { session: u64, id: str, bitmap: Option<image.Image> }
+    Failed(str)
+    Liked { session: u64, id: str, value: bool, ok: bool }
+    Progress(u64)
+}
 
 fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
     needs { http.Client, std.sys.Random } fails { subsonic.Error } {
     let lib = library()
-    let offset = 0u64
-    loop {
-        if requests.len() > 0 { return .None }
-        let page = client.search3("", subsonic.SearchOptions {
-            song_count: .Some(500), song_offset: .Some(offset),
-            artist_count: .Some(0), album_count: .Some(0)
-        })?
-        if page.songs.is_empty() { break }
-        let count = lib.items.len()
-        for song in page.songs { add_song(mut lib, song) }
-        offset += page.songs.len()
-        let _ = replies.send(.Progress(offset))
-        if requests.len() > 0 { return .None }
-        if count == lib.items.len() { break }
+    let pages = client.song_pages(subsonic.PageOptions { size: 500 })?
+    let count = 0u64
+    while requests.len() == 0 {
+        let .Some(songs) = pages.next()? else { break }
+        for song in songs { add_song(mut lib, song) }
+        count += songs.len()
+        let _ = replies.send(.Progress(count))
     }
+    if requests.len() > 0 { return .None }
     finish(mut lib)
     .Some(move lib)
 }
 
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
     needs { http.Client, std.sys.Random, std.Log } {
-    let account = Account {}
     loop {
         let job = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
         match move job {
             .Stop => return
-            .Scan(login) => {
-                account = move login
+            .Scan(c) => {
                 let result: Option<Update> = try {
-                    let c = client(account)?
                     match scan(c, replies, requests)? {
                         .Some(lib) => .Some(Update.Loaded(move lib))
                         .None => .None
@@ -51,14 +54,13 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     err => {
                         let detail = "$err"
                         std.Log.error("library scan failed", [.Str("error", detail)])
-                        .Some(Update.Failed)
+                        .Some(Update.Failed(scan_message(err)))
                     }
                 }
                 if result is .Some(update) { let _ = replies.send(move update) }
             }
-            .Cover(id) => {
+            .Cover(c, session, id) => {
                 let bitmap: Option<image.Image> = try {
-                    let c = client(account)?
                     let body = c.fetch_cover_art(id, .Some(240))?
                     try { .Some(image.decode(body.data, image.Caps { max_pixels: 1048576 })?) } catch {
                         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None
@@ -70,13 +72,11 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                         .None
                     }
                 }
-                let _ = replies.send(.Cover { id: move id, bitmap: move bitmap })
+                let _ = replies.send(.Cover { session, id: move id, bitmap: move bitmap })
             }
-            .Like { id, value } => {
+            .Like { session, api, id, value } => {
                 let ok = try {
-                    let c = client(account)?
-                    let target = subsonic.StarTarget.song(id)
-                    if value { c.star(target)? } else { c.unstar(target)? }
+                    api.set_song_starred(id, value)?
                     true
                 } catch {
                     err => {
@@ -85,7 +85,7 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                         false
                     }
                 }
-                let _ = replies.send(.Liked { id: move id, value, ok })
+                let _ = replies.send(.Liked { session, id: move id, value, ok })
             }
         }
     }
@@ -96,4 +96,13 @@ fn client(login: Account) -> subsonic.Client fails { subsonic.Error } {
         base_url: login.url.clone(), client_name: "StillBlood",
         auth: subsonic.Auth.token(login.user, login.password)
     })?
+}
+
+fn scan_message(err: subsonic.Error) -> str {
+    if err is .InvalidConfig { .. } { return "Invalid server URL. Include https:// or http://." }
+    if err.is_auth_error() { return "Sign-in failed. Check your username and password." }
+    if err.is_timeout() { return "Server timed out. Try again." }
+    if err.is_retryable() { return "Server temporarily unavailable. Try again." }
+    if err is .Decode { .. } { return "Invalid library response. Check the server and refresh." }
+    "Connection failed. Check the server URL and network."
 }
