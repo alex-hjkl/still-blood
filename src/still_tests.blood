@@ -1,0 +1,2 @@
+namespace still
+test "demo" { let lib = demo_library(); assert lib.items[0].children.len() == 23 }

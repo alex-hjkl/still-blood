@@ -1,0 +1,145 @@
+namespace still
+
+const SECTIONS: [str; 6] = ["Artists", "Albums", "Songs", "Folders", "Liked songs", "Search"]
+const SEARCH: u64 = 5
+
+@derive(Copy, Eq)
+enum Kind { Root, Artist, Album, Folder, Track }
+
+struct Item {
+    kind: Kind
+    title: str
+    key: str = ""
+    id: str = ""
+    artist: str = ""
+    album: str = ""
+    path: str = ""
+    format: str = ""
+    year: i64 = 0
+    disc: u64 = 0
+    number: u64 = 0
+    seconds: u64 = 0
+    liked: bool = false
+    children: Vec<u64> = []
+}
+
+struct Library {
+    items: Vec<Item> = []
+    ids: Map<str, u64> = Map.new<str, u64>()
+}
+
+fn library() -> Library {
+    let lib = Library {}
+    for name in SECTIONS { lib.items.push(Item { kind: .Root, title: name.clone() }) }
+    move lib
+}
+
+fn group(mut lib: Library, parent: u64, move item: Item) -> u64 {
+    if lib.ids.lookup(item.id) is .Some(i) { return i }
+    let i = lib.items.len()
+    item.key = std.text.lower(item.title)
+    let _ = lib.ids.insert(item.id.clone(), i)
+    lib.items.push(move item)
+    lib.items[parent].children.push(i)
+    i
+}
+
+fn add_song(mut lib: Library, song: subsonic.Song) {
+    if song.is_video || song.is_dir || lib.ids.contains("t:${song.id}") { return }
+    let artist = song.artist ?? "Unknown artist"
+    let owner = song.display_album_artist ?? artist.clone()
+    let album = song.album ?? "Unknown album"
+    let year = song.year ?? 0
+    let a = group(mut lib, 0, Item { kind: .Artist, title: owner.clone(), id: "a:$owner" })
+    let record = song.album_id ?? "$owner/$album"
+    let before = lib.items.len()
+    let b = group(mut lib, a, Item { kind: .Album, title: album.clone(), artist: owner.clone(), year, id: "b:$record" })
+    if b == before { lib.items[1].children.push(b) }
+    let path = song.path ?? ""
+    let parts = path.replace("\\", "/").split("/")
+    let dir = 3u64
+    for i in 0..(parts.len() - 1) {
+        let name = parts[i].clone()
+        if name.is_empty() { continue }
+        dir = group(mut lib, dir, Item { kind: .Folder, title: name.clone(), id: "d:$dir/$name" })
+    }
+    let suffix = song.suffix ?? ""
+    let rate = song.bit_rate ?? 0
+    let ix = lib.items.len()
+    let _ = lib.ids.insert("t:${song.id}", ix)
+    lib.items.push(Item {
+        kind: .Track, title: song.title.clone(), id: song.id.clone(), year,
+        artist: artist.clone(), album: album.clone(), path: path.clone(),
+        key: std.text.lower(song.title), format: if rate > 0 { "$suffix   ·   $rate kbps" } else { suffix.clone() },
+        disc: song.disc_number ?? 0, number: song.track ?? 0,
+        seconds: song.duration ?? 0, liked: song.starred.is_some()
+    })
+    for parent in [2u64, b, dir] { lib.items[parent].children.push(ix) }
+    if song.starred.is_some() { lib.items[4].children.push(ix) }
+}
+
+fn compare(a: Item, b: Item, parent: Kind) -> Ordering {
+    if parent == .Artist && a.year != b.year { return a.year.cmp(b.year) }
+    if parent == .Album {
+        if a.disc != b.disc { return a.disc.cmp(b.disc) }
+        if a.number != b.number { return a.number.cmp(b.number) }
+    }
+    if a.kind != b.kind { return if a.kind == .Folder { .Less } else { .Greater } }
+    a.key.cmp(b.key)
+}
+
+fn finish(mut lib: Library) {
+    for i in 0..lib.items.len() {
+        if lib.items[i].children.len() < 2 { continue }
+        let rows = std.mem.replace(mut lib.items[i].children, [])
+        rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind) })
+        lib.items[i].children = move rows
+    }
+}
+
+fn search(mut lib: Library, query: str) {
+    let keys = std.text.lower(query.trim()).split(" ")
+    let rows: Vec<u64> = []
+    if !query.is_empty() {
+        for section in 0..3u64 {
+            for id in lib.items[section].children {
+                let found = true
+                for word in keys {
+                    if !lib.items[id].key.contains(word) { found = false; break }
+                }
+                if found { rows.push(id) }
+            }
+        }
+    }
+    lib.items[SEARCH].children = move rows
+}
+
+fn collect(lib: Library, id: u64, mut out: Vec<u64>) {
+    if lib.items[id].kind == .Track { out.push(id); return }
+    for child in lib.items[id].children { collect(lib, child, mut out) }
+}
+
+fn demo_library() -> Library {
+    let lib = library()
+    let artists: Vec<str> = ["Aerial Blue", "Arden Vale", "Birch & Stone", "Cloud Atlas", "Distant Forms", "Echo Park", "Fenn", "Glass Lake", "Harbor Lights", "Iris Grey", "Juniper", "Kite Lines", "Lumen", "Mira West", "Northbound", "Oath", "Paper Maps", "Quiet Tide", "Riverbed", "Selene", "The Low Fields", "Violet Hour", "Winter Birds"]
+    let albums: Vec<str> = ["Pale Horizons", "Waterline", "The Long Way Home", "Slow Motion", "In Transit", "Nocturne", "Late Light", "New Weather", "Parallel Lines", "Moss", "Soft Edges", "A Little Further"]
+    let titles: Vec<str> = ["First Light", "Still Water", "Somewhere North", "After the Rain", "Open Window", "The Crossing", "Falling Slowly", "Last Train", "Drift", "Blue Hour", "Coast Road", "Night Garden"]
+    for i in 0..artists.len() {
+        for j in 0..(3 + i % 4) {
+            let artist = artists[i].clone()
+            let album = albums[(i * 3 + j) % albums.len()].clone()
+            for k in 0..(7 + j) {
+                let title = titles[(k + i + j * 3) % titles.len()].clone()
+                let n = lib.items[2].children.len()
+                add_song(mut lib, subsonic.Song {
+                    id: "$n", title: title.clone(), album: .Some(album.clone()), artist: .Some(artist.clone()),
+                    path: .Some("Music/$artist/$album/$title.flac"), track: .Some(k + 1),
+                    year: .Some(2013 + j.to_i64() * 2), duration: .Some(151 + n * 37 % 230),
+                    suffix: .Some("FLAC"), starred: if n % 17 == 0 { .Some("demo") } else { .None }
+                })
+            }
+        }
+    }
+    finish(mut lib)
+    move lib
+}

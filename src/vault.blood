@@ -1,0 +1,24 @@
+namespace still
+
+pub shareable extern service VaultSys {
+    fn load(mut out: [u8]) -> u64 = "still_vault_load"
+    fn save(value: [u8]) -> u64 = "still_vault_save"
+    fn clear() -> u64 = "still_vault_clear"
+}
+
+pub fn vault_load() -> str needs { VaultSys } {
+    let buf = Vec.filled<u8>(131072, 0)
+    let n = VaultSys.load(mut buf)
+    if n == 0 { return "" }
+    buf.truncate(n)
+    std.text.from_utf8(buf) catch { _ => "" }
+}
+
+pub fn vault_save(value: str) -> bool needs { VaultSys } {
+    if value.len() > 131072 { return false }
+    VaultSys.save(value) != 0
+}
+
+pub fn vault_clear() -> bool needs { VaultSys } {
+    VaultSys.clear() != 0
+}
