@@ -31,16 +31,16 @@ blood lint
 blood test
 
 # Build release binary
-blood build --release -o build/still
+blood build --release -o build/StillBlood
 
 # Run against a Navidrome server
-./build/still
+./build/StillBlood
 
 # Run in offline demo mode (no server or audio output required)
-./build/still --demo
+./build/StillBlood --demo
 
 # Run with null audio output (useful for testing against a server)
-./build/still --silent
+./build/StillBlood --silent
 ```
 
 On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials and the account's session file.

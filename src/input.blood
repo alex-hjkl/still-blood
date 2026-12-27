@@ -2,7 +2,7 @@ namespace still
 
 enum Msg {
     Step(i64), Edge(bool), G, Back, Open(bool), Section(u64), Pick(Page), Wheel(f32),
-    Find, Query(str), Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
+    Find, Query(str), ClearQuery, Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
     Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), ScrubPreview(Option<f64>), Scrub(f64), Gain(i64), ClearStatus,
     Url(str), User(str), Password(str), Remember, Connect, Forget
 }
@@ -15,6 +15,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'q' }, cmd, .Quit)
     if !s.connected {
         v.key(.Enter, plain, .Connect)
+        v.key(.Escape, plain, .ClearStatus)
         return
     }
     v.key(.Escape, plain, .Escape)
@@ -118,6 +119,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Focus(value) => s.editing = value
         .Query(value) => update_query(mut s, move value)
+        .ClearQuery => {
+            update_query(mut s, "")
+            s.editing = true
+            cmds.focus(ui.key("root").child("top").child("query"))
+        }
         .Done | .Escape if s.editing => { s.editing = false; cmds.focus(ui.Id.none()) }
         .Done => {}
         .Escape => {

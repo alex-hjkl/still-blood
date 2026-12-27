@@ -26,7 +26,7 @@ pub fn main() -> u8 {
 
 fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> u8
     needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, VaultSys } {
-    let sh = ui.Window.open(s.prefs.width, s.prefs.height, "Still", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    let sh = ui.Window.open(s.prefs.width, s.prefs.height, "StillBlood", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
     let _ = sh.set_min_size(620.0, 480.0)

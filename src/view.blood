@@ -21,13 +21,26 @@ fn palette(light: bool) -> Palette {
     }
 }
 
+fn font_face(mut v: ui.View<Msg>, c: ui.Color, pt: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(c), font: ui.Font.sized(pt, face) })
+}
+
+fn font_right(mut v: ui.View<Msg>, c: ui.Color, pt: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(c), font: ui.Font.aligned(pt, face, .Right) })
+}
+
 fn font(mut v: ui.View<Msg>, c: ui.Color, pt: f32, bold: bool) -> ui.StyleId {
-    v.style(ui.Style { color: .Some(c), font: ui.Font.sized(pt, if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }) })
+    font_face(mut v, c, pt, if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
 }
 
 fn label(mut v: ui.View<Msg>, key: str, value: str, color: ui.Color, size: f32) {
     let width = v.measure_text(value, ui.Font.sized(size, ui.FACE_REGULAR)) + 4.0
     v.text_box(key, value, .Fixed(width), .Hug, font(mut v, color, size, false))
+}
+
+fn num_label(mut v: ui.View<Msg>, key: str, value: str, color: ui.Color, size: f32) {
+    let width = v.measure_text(value, ui.Font.sized(size, ui.FACE_TABULAR_MONO)) + 4.0
+    v.text_box(key, value, .Fixed(width), .Hug, font_face(mut v, color, size, ui.FACE_TABULAR_MONO))
 }
 
 fn icon(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, size: f32) {
@@ -59,13 +72,17 @@ fn symbol(kind: Kind) -> str {
 fn heart(mut v: ui.View<Msg>, s: State, id: u64, p: Palette) {
     let yes = s.lib.items[id].liked
     let busy = !s.pending.is_empty() && s.pending == s.lib.items[id].id
-    control(mut v, "like", if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }, if yes { p.pink } else { p.muted }, .Like(id))
+    let style = v.style(ui.Style { radius: 7.0, hover_bg: .Some((if yes { p.pink } else { p.muted }).with_alpha(0.12)) })
+    v.row("like", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
+        icon(mut v, "icon", if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }, if yes { p.pink } else { p.muted }, 14.0)
+    }
+    v.on_click(.Like(id))
 }
 
 fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
     let symbols: [str; 5] = ["music.mic", "square.stack", "music.note", "folder", "heart"]
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(10.0, 16.0) })
-    v.col("sidebar", ui.Box { w: .Fixed(if compact { 62.0 } else { 196.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed(if compact { 61.0 } else { 196.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
         for i in 0..5u64 {
             let active = s.prefs.section == i
             let ink = if active { p.blue } else { p.ink }
@@ -73,8 +90,8 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
             v.row_ix(i, ui.Box { h: .Fixed(38.0), gap: 9.0, align: .Center, style }) { mut v =>
                 icon(mut v, "type", symbols[i], ink, 15.0)
                 if !compact {
-                    v.text_box("name", SECTIONS[i], .Fill, .Hug, font(mut v, ink, 14.0, active))
-                    v.text_box("hint", "⌘${i + 1}", .Fixed(24.0), .Hug, font(mut v, p.muted, 11.0, false))
+                    v.text_box("name", SECTIONS[i], .Fill, .Hug, font_face(mut v, ink, 13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
+                    v.text_box("hint", "⌘${i + 1}", .Fixed(24.0), .Hug, font_right(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
                 }
             }
             v.on_click(.Section(i))
@@ -86,15 +103,14 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
             }
         }
         if !s.demo {
-            if compact { control(mut v, "logout", "rectangle.portrait.and.arrow.right", p.muted, .Forget) }
-            else {
-                let logout_style = v.style(ui.Style { hover_bg: .Some(p.line), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
-                v.row("logout", ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: logout_style }) { mut v =>
-                    icon(mut v, "icon", "rectangle.portrait.and.arrow.right", p.muted, 13.0)
+            let logout_style = v.style(ui.Style { hover_bg: .Some(p.line), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row("logout", ui.Box { h: .Fixed(38.0), gap: 9.0, align: .Center, style: logout_style }) { mut v =>
+                icon(mut v, "icon", "rectangle.portrait.and.arrow.right", p.muted, 15.0)
+                if !compact {
                     v.text_box("text", "Disconnect & forget", .Fill, .Hug, font(mut v, p.muted, 12.0, false))
                 }
-                v.on_click(.Forget)
             }
+            v.on_click(.Forget)
         }
     }
 }
@@ -111,26 +127,28 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
     })
     v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style }) { mut v =>
         v.on_click(.Pick(Page { id: page.id, pos: i }))
-        if track && s.lib.items[page.id].kind == .Album && !playing {
-            label(mut v, "n", "${i+1}", p.muted, 12.0)
-        } else {
-            icon(mut v, "glyph", if playing { "waveform" } else { symbol(s.lib.items[id].kind) }, if active || playing { c } else { p.muted }, 13.0)
+        v.row("lead", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
+            if track && s.lib.items[page.id].kind == .Album && !playing {
+                num_label(mut v, "n", "${i+1}", p.muted, 11.5)
+            } else {
+                icon(mut v, "glyph", if playing { "waveform" } else { symbol(s.lib.items[id].kind) }, if active || playing { c } else { p.muted }, 13.0)
+            }
         }
         let in_folder = page.id == FOLDERS || s.lib.items[page.id].kind == .Folder
         let row_title = if track && in_folder && !s.lib.items[id].path.is_empty() {
             file_name(s.lib.items[id].path)
         } else { s.lib.items[id].title.clone() }
-        v.text_box("name", row_title, .Fill, .Hug, font(mut v, c, 14.0, active))
+        v.text_box("name", row_title, .Fill, .Hug, font_face(mut v, c, 13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
         if track {
             if side == 0 && s.parents.is_empty() && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
                 v.text_box("by", s.lib.items[id].artist, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
             }
             heart(mut v, s, id, p)
-            label(mut v, "time", time_text(s.lib.items[id].seconds), p.muted, 12.0)
+            num_label(mut v, "time", time_text(s.lib.items[id].seconds), p.muted, 11.5)
         } else {
             let year = s.lib.items[id].year
             let count = s.lib.items[id].children.len()
-            v.text_box("count", if year > 0 { "$year" } else { "$count" }, .Fixed(36.0), .Hug, font(mut v, p.muted, 12.0, false))
+            num_label(mut v, "count", if year > 0 { "$year" } else { "$count" }, p.muted, 11.5)
         }
     }
 }
@@ -140,12 +158,12 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
     let style = v.style(ui.Style { pad: ui.Insets.xy(10.0, 8.0), clip_children: true })
     let width: ui.Sizing = if side < 0 { .Fixed(s.prefs.width * 0.21) } else { .Fill }
     v.col("column$side", ui.Box { w: width, h: .Fill, style }) { mut v =>
-        v.row("title", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 15.0, true))
+        v.row("title", ui.Box { h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 13.5, true))
             if side == 0 && (page.id == FOLDERS || s.lib.items[page.id].kind == .Folder) {
                 control(mut v, "play", "play.fill", p.blue, .FolderPlay)
             }
-            label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 12.0)
+            num_label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 11.5)
         }
         if side == 0 && page.id == FOLDERS && !s.demo && !s.lib.real_paths && !s.lib.items[SONGS].children.is_empty() {
             let hint_style = v.style(ui.Style { bg: .Some(p.panel), radius: 8.0, pad: ui.Insets.all(14.0) })
@@ -163,18 +181,18 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
 }
 
 fn details(mut v: ui.View<Msg>, s: State, item: Item, p: Palette) {
-    v.col("details", ui.Box { h: .Fill, pad: ui.Insets.all(26.0), gap: 14.0 }) { mut v =>
+    v.col("details", ui.Box { h: .Fill, pad: ui.Insets.all(26.0), gap: 12.0 }) { mut v =>
         let tile = v.style(ui.Style { bg: .Some(p.select), radius: 14.0, clip_children: true })
         v.row("tile", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0), align: .Center, justify: .Center, style: tile }) { mut v =>
             artwork(mut v, s, item.cover, p, 96.0)
         }
-        v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 21.0, true))
-        v.text_box("artist", item.artist, .Fill, .Hug, font(mut v, p.blue, 15.0, false))
-        v.text_box("album", item.album, .Fill, .Hug, font(mut v, p.ink, 14.0, false))
-        if item.year > 0 { v.text_box("year", "${item.year}", .Fill, .Hug, font(mut v, p.muted, 13.0, false)) }
+        v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 18.0, true))
+        if !item.artist.is_empty() { v.text_box("artist", item.artist, .Fill, .Hug, font_face(mut v, p.blue, 14.0, ui.FACE_MEDIUM)) }
+        if !item.album.is_empty() { v.text_box("album", item.album, .Fill, .Hug, font(mut v, p.ink, 13.0, false)) }
+        if item.year > 0 { v.text_box("year", "${item.year}", .Fill, .Hug, font_face(mut v, p.muted, 12.0, ui.FACE_TABULAR_MONO)) }
         let meta = if item.format.is_empty() { time_text(item.seconds) } else { "${time_text(item.seconds)}   ·   ${item.format}" }
-        label(mut v, "format", meta, p.muted, 13.0)
-        v.text_box("path", item.path, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
+        num_label(mut v, "format", meta, p.muted, 12.0)
+        if !item.path.is_empty() { v.text_box("path", item.path, .Fill, .Hug, font_face(mut v, p.muted, 11.5, ui.FACE_MONO)) }
     }
 }
 

@@ -32,4 +32,4 @@ jobs:
       - name: Run release tests
         run: blood test --release --timeout 30
       - name: Build release binary
-        run: blood build --release -o build/still
+        run: blood build --release -o build/StillBlood
