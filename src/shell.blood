@@ -180,16 +180,38 @@ fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
         "Seek backward or forward 10s", "Decrease or increase volume", "Toggle mute", "Toggle shuffle", "Like or unlike song",
         "Refresh library", "Toggle compact sidebar", "Quit"
     ]
-    v.col("help", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.all(24.0) }) { mut v =>
-        v.row("head", ui.Box { align: .Center }) { mut v =>
-            v.text("title", "Keyboard shortcuts", font(mut v, p.ink, 18.0, true))
-            v.space()
-            control(mut v, "close", "xmark", p.muted, .Help)
+    let card_w = std.num.min(520.0, s.prefs.width - 64.0)
+    let card_rows = std.num.max(6u64, std.num.min(14u64, s.rows))
+    let backdrop = v.style(ui.Style { bg: .Some(rgb(0x000000).with_alpha(if s.prefs.light { 0.28 } else { 0.52 })) })
+    let card = v.style(ui.Style { bg: .Some(p.panel), border: .Some(p.line), border_w: 1.0, radius: 14.0, pad: ui.Insets.all(22.0), clip_children: true })
+    v.col("backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: backdrop }) { mut v =>
+        v.on_click(.Help)
+        v.on_input() { move ev =>
+            match ev.kind {
+                .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel(dy))
+                _ => .Pass
+            }
         }
-        for i in s.help_top..std.num.min(20, s.help_top + s.rows - 1) {
-            v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 14.0 }) { mut v =>
-                v.text_box("k", keys_col[i], .Fixed(132.0), .Hug, font_face(mut v, p.blue, 12.0, ui.FACE_MONO))
-                v.text_box("d", desc_col[i], .Fill, .Hug, font(mut v, p.ink, 13.0, false))
+        v.col("help", ui.Box { w: .Fixed(card_w), gap: 6.0, style: card }) { mut v =>
+            v.on_input() { move ev =>
+                match ev.kind {
+                    .Down { .. } | .Up { .. } => ui.Reply.Take
+                    .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel(dy))
+                    _ => .Pass
+                }
+            }
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                v.text("title", "Keyboard shortcuts", font(mut v, p.ink, 17.0, true))
+                v.space()
+                control(mut v, "close", "xmark", p.muted, .Help)
+            }
+            let div = v.style(ui.Style { bg: .Some(p.line) })
+            v.rect("sep", ui.Box { h: .Fixed(1.0), style: div })
+            for i in s.help_top..std.num.min(20, s.help_top + card_rows) {
+                v.row_ix(i, ui.Box { h: .Fixed(28.0), align: .Center, gap: 14.0 }) { mut v =>
+                    v.text_box("d", desc_col[i], .Fill, .Hug, font(mut v, p.ink, 13.0, false))
+                    v.text_box("k", keys_col[i], .Fixed(132.0), .Hug, font_right(mut v, p.blue, 13.0, ui.FACE_BOLD))
+                }
             }
         }
     }
@@ -217,23 +239,26 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let line = v.style(ui.Style { bg: .Some(p.line) })
     let hdiv = ui.Box { h: .Fixed(1.0), style: line }
     let vdiv = ui.Box { w: .Fixed(1.0), h: .Fill, style: line }
-    v.col("root", ui.Box { h: .Fill, style: base }) { mut v =>
-        header(mut v, s, p)
-        v.rect("topLine", hdiv)
-        v.row("main", ui.Box { h: .Fill }) { mut v =>
-            sidebar(mut v, s, p, s.prefs.compact || s.prefs.width < 900.0)
-            v.rect("sideLine", vdiv)
-            if s.help { help(mut v, s, p) } else { columns(mut v, s, p) }
-        }
-        v.on_input() { move ev =>
-            match ev.kind {
-                .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel(dy))
-                _ => .Pass
+    v.stack("root", ui.Box { h: .Fill, style: base }) { mut v =>
+        v.col("app", ui.Box { h: .Fill }) { mut v =>
+            header(mut v, s, p)
+            v.rect("topLine", hdiv)
+            v.row("main", ui.Box { h: .Fill }) { mut v =>
+                sidebar(mut v, s, p, s.prefs.compact || s.prefs.width < 900.0)
+                v.rect("sideLine", vdiv)
+                columns(mut v, s, p)
             }
+            v.on_input() { move ev =>
+                match ev.kind {
+                    .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel(dy))
+                    _ => .Pass
+                }
+            }
+            if !s.status.is_empty() { status_bar(mut v, s, p) }
+            v.rect("botLine", hdiv)
+            player_bar(mut v, s, p)
         }
-        if !s.status.is_empty() { status_bar(mut v, s, p) }
-        v.rect("botLine", hdiv)
-        player_bar(mut v, s, p)
+        if s.help { help(mut v, s, p) }
     }
 }
 

@@ -80,7 +80,8 @@ fn keys(s: State, mut v: ui.View<Msg>) {
 
 fn step(mut s: State, delta: i64) {
     if s.help {
-        s.help_top = std.num.clamp(s.help_top.to_i64() + delta, 0, std.num.max(0, 21 - s.rows.to_i64())).to_u64()
+        let shown = std.num.max(6u64, std.num.min(14u64, s.rows)).to_i64()
+        s.help_top = std.num.clamp(s.help_top.to_i64() + delta, 0, std.num.max(0, 20 - shown)).to_u64()
     } else { adjust(mut s, s.page.pos.to_i64() + delta) }
 }
 
@@ -115,14 +116,14 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Find => {
             s.help = false
             s.editing = true
-            cmds.focus(ui.key("root").child("top").child("query"))
+            cmds.focus(ui.key("root").child("app").child("top").child("query"))
         }
         .Focus(value) => s.editing = value
         .Query(value) => update_query(mut s, move value)
         .ClearQuery => {
             update_query(mut s, "")
             s.editing = true
-            cmds.focus(ui.key("root").child("top").child("query"))
+            cmds.focus(ui.key("root").child("app").child("top").child("query"))
         }
         .Done | .Escape if s.editing => { s.editing = false; cmds.focus(ui.Id.none()) }
         .Done => {}
