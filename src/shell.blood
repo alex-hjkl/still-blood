@@ -1,0 +1,164 @@
+namespace still
+
+fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let id = current(s)
+    let duration = s.lib.items[id].seconds
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(18.0, 10.0) })
+    v.row("player", ui.Box { h: .Fixed(82.0), align: .Center, gap: 9.0, style: bg }) { mut v =>
+        let wide = s.prefs.width > 830.0
+        if wide { icon(mut v, "art", "waveform", p.blue, 26.0) }
+        v.col("now", ui.Box { w: .Fixed(if wide { 185.0 } else { 110.0 }), gap: 4.0 }) { mut v =>
+            v.text_box("title", if id == 0 { "Nothing playing" } else { s.lib.items[id].title }, .Fill, .Hug, font(mut v, p.ink, 14.0, true))
+            v.text_box("artist", if id == 0 { "Choose a track" } else { s.lib.items[id].artist }, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
+        }
+        if id != 0 { heart(mut v, s, id, p) }
+        v.col("transport", ui.Box { gap: 4.0 }) { mut v =>
+            v.row("buttons", ui.Box { align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                control(mut v, "shuffle", "shuffle", if s.prefs.shuffle { p.blue } else { p.muted }, .Shuffle)
+                control(mut v, "prev", "backward.end.fill", p.ink, .Skip(-1))
+                control(mut v, "play", if s.playing { "pause.fill" } else { "play.fill" }, p.blue, .Play)
+                control(mut v, "next", "forward.end.fill", p.ink, .Skip(1))
+                if wide { label(mut v, "queue", if id == 0 { "– / –" } else { "${s.cursor+1} / ${s.order.len()}" }, p.muted, 11.0) }
+            }
+            v.row("progress", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                label(mut v, "left", time_text(s.elapsed.to_u64()), p.muted, 11.0)
+                let track = v.style(ui.Style { bg: .Some(p.line), radius: 3.0, clip_children: true })
+                let fill = v.style(ui.Style { bg: .Some(p.blue), radius: 3.0 })
+                let fraction = s.elapsed.to_f32() / std.num.max(1, duration).to_f32()
+                let width = s.prefs.width - (if wide { 568.0 } else { 393.0 }) - (if id == 0 { 0.0 } else { 41.0 })
+                v.row("seek", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
+                    v.rect("level", ui.Box { w: .Fixed(std.num.max(0.0, width * fraction)), h: .Fill, style: fill })
+                }
+                v.on_input() { move ev =>
+                    match ev.kind {
+                        .Down { .. } => ui.Reply.Send(Msg.Scrub(((ev.x - ev.rect.x) / ev.rect.w).to_f64()))
+                        _ => .Pass
+                    }
+                }
+                label(mut v, "right", time_text(duration), p.muted, 11.0)
+            }
+        }
+        control(mut v, "mute", if s.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, p.muted, .Mute)
+        if wide { control(mut v, "minus", "minus", p.muted, .Volume(-5)) }
+        label(mut v, "volume", "${s.prefs.volume}%", p.ink, 12.0)
+        if wide { control(mut v, "plus", "plus", p.muted, .Volume(5)) }
+    }
+}
+
+fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row("top", ui.Box { h: .Fixed(60.0), gap: 10.0, align: .Center, style: bg }) { mut v =>
+        control(mut v, "compact", "sidebar.left", p.muted, .Compact)
+        v.text("brand", "Still", font(mut v, p.ink, 19.0, true))
+        control(mut v, "back", "chevron.left", p.muted, .Back)
+        if s.prefs.width > 830.0 {
+            v.text_box("where", s.lib.items[s.page.id].title, .Fill, .Hug, font(mut v, p.muted, 13.0, false))
+        }
+        control(mut v, "focus", "magnifyingglass", p.muted, .Find)
+        let field = v.style(ui.Style { bg: .Some(p.base), color: .Some(p.ink), radius: 8.0, pad: ui.Insets.xy(10.0, 4.0) })
+        v.field("query", "Search library    /", s.query, ui.FieldSpec { style: field }) { move value => Msg.Query(move value) }
+        v.on_input() { move ev =>
+            match ev.kind {
+                .Focus => ui.Reply.Send(Msg.Focus(true))
+                .Blur => ui.Reply.Send(Msg.Focus(false))
+                _ => .Pass
+            }
+        }
+        if !s.query.is_empty() { control(mut v, "clear", "xmark.circle", p.muted, .Query("")) }
+        if !s.demo { control(mut v, "refresh", "arrow.clockwise", p.muted, .Refresh) }
+        control(mut v, "theme", if s.prefs.light { "moon" } else { "sun.max" }, p.muted, .Theme)
+        control(mut v, "help", "questionmark.circle", p.muted, .Help)
+    }
+}
+
+fn masked(password: str) -> str {
+    let out = ""
+    for _ in password.chars() { out.push("•") }
+    move out
+}
+
+fn password_edit(old: str, edit: str) -> str {
+    let prefix = 0u64
+    let suffix = 0u64
+    let inserted = ""
+    for ch in edit.chars() {
+        if ch == '•' {
+            if inserted.is_empty() { prefix += 1 } else { suffix += 1 }
+        } else { std.text.push_char(mut inserted, ch) }
+    }
+    let count = std.text.char_count(old)
+    let out = ""
+    let i = 0u64
+    for ch in old.chars() {
+        if i == prefix { out.push(inserted) }
+        if i < prefix || i + suffix >= count { std.text.push_char(mut out, ch) }
+        i += 1
+    }
+    if prefix >= count { out.push(inserted) }
+    move out
+}
+
+fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let field = v.style(ui.Style { bg: .Some(p.panel), color: .Some(p.ink), radius: 8.0, pad: ui.Insets.xy(12.0, 5.0) })
+    let spec = ui.FieldSpec { style: field, h: .Fixed(40.0) }
+    v.col("form", ui.Box { w: .Fixed(368.0), gap: 12.0 }) { mut v =>
+        icon(mut v, "mark", "waveform", p.blue, 32.0)
+        v.text("title", "Connect to Navidrome", font(mut v, p.ink, 24.0, true))
+        label(mut v, "server", "Server URL", p.muted, 13.0)
+        v.field("url", "https://music.example.com", s.login.url, spec) { move value => Msg.Url(move value) }
+        label(mut v, "userLabel", "Username", p.muted, 13.0)
+        v.field("user", "Username", s.login.user, spec) { move value => Msg.User(move value) }
+        label(mut v, "passLabel", "Password", p.muted, 13.0)
+        v.field("pass", "Password", masked(s.login.password), spec) { move value => Msg.Password(password_edit(s.login.password, value)) }
+        v.row("remember", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            icon(mut v, "tick", if s.remember { "checkmark.square.fill" } else { "square" }, p.blue, 15.0)
+            label(mut v, "text", "Remember connection in Keychain", p.ink, 13.0)
+        }
+        v.on_click(.Remember)
+        v.button("submit", if s.loading { "Connecting…" } else { "Connect" }, .Connect)
+        label(mut v, "message", s.status, p.pink, 13.0)
+    }
+}
+
+fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let lines: [str; 20] = [
+        "j  k     Move down or up", "h  l     Back or open", "⇧ Return     Play selection", "gg  G     First or last",
+        "⌃ D  U     Half page", "⌃ F  B     Full page", "/  ⌘ F     Search library", "Esc     Leave search or go back",
+        "⌘ 1–5     Switch section", "Tab  ⇧ Tab     Cycle sections", "Space     Play or pause", "[  ]     Previous or next",
+        "←  →     Seek ten seconds", "−  +     Volume", "m     Mute", "s     Shuffle", "f     Like song",
+        "r     Refresh library", "⌘ B     Toggle sidebar", "⌘ Q     Quit"
+    ]
+    v.col("help", ui.Box { h: .Fill, gap: 9.0, pad: ui.Insets.all(22.0) }) { mut v =>
+        v.row("head", ui.Box { align: .Center }) { mut v =>
+            v.text("title", "Keyboard shortcuts", font(mut v, p.ink, 18.0, true))
+            v.space()
+            control(mut v, "close", "xmark", p.muted, .Help)
+        }
+        for i in s.help_top..std.num.min(20, s.help_top + s.rows - 1) { label(mut v, "$i", lines[i], p.ink, 14.0) }
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    keys(s, mut v)
+    let p = palette(s.prefs.light)
+    let base = v.style(ui.Style { bg: .Some(p.base), clip_children: true })
+    if !s.connected {
+        v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: base }) { mut v => login(mut v, s, p) }
+        return
+    }
+    v.col("root", ui.Box { h: .Fill, style: base }) { mut v =>
+        header(mut v, s, p)
+        v.row("main", ui.Box { h: .Fill }) { mut v =>
+            sidebar(mut v, s, p, s.prefs.compact || s.prefs.width < 900.0)
+            if s.help { help(mut v, s, p) } else { columns(mut v, s, p) }
+        }
+        v.on_input() { move ev =>
+            match ev.kind {
+                .Wheel { dy, .. } => ui.Reply.Send(Msg.Wheel(dy))
+                _ => .Pass
+            }
+        }
+        if !s.status.is_empty() { label(mut v, "status", s.status, p.pink, 13.0) }
+        player_bar(mut v, s, p)
+    }
+}

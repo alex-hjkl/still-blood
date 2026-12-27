@@ -1,0 +1,59 @@
+namespace still
+
+@derive(std.Json)
+struct Account {
+    url: str = ""
+    user: str = ""
+    password: str = ""
+}
+
+enum Job { Scan(Account), Like { id: str, value: bool }, Stop }
+enum Update { Loaded(Library), Failed, Liked { id: str, value: bool, ok: bool }, Progress(u64) }
+
+fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Library
+    needs { http.Client, std.sys.Random } fails { subsonic.Error } {
+    let lib = library()
+    let offset = 0u64
+    loop {
+        let page = client.search3("", subsonic.SearchOptions {
+            song_count: .Some(500), song_offset: .Some(offset),
+            artist_count: .Some(0), album_count: .Some(0)
+        })?
+        if page.songs.is_empty() { break }
+        let count = lib.items.len()
+        for song in page.songs { add_song(mut lib, song) }
+        offset += page.songs.len()
+        let _ = replies.send(.Progress(offset))
+        if requests.len() > 0 || count == lib.items.len() { break }
+    }
+    finish(mut lib)
+    move lib
+}
+
+fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
+    needs { http.Client, std.sys.Random } {
+    let account = Account {}
+    loop {
+        let job = requests.recv() catch { _ => return }
+        match move job {
+            .Stop => return
+            .Scan(login) => {
+                account = move login
+                let result = try {
+                    let c = subsonic.Client.connect(account.url, account.user, account.password)?
+                    Update.Loaded(scan(c, replies, requests)?)
+                } catch { _ => Update.Failed }
+                let _ = replies.send(move result)
+            }
+            .Like { id, value } => {
+                let ok = try {
+                    let c = subsonic.Client.connect(account.url, account.user, account.password)?
+                    let target = subsonic.StarTarget.song(id)
+                    if value { c.star(target)? } else { c.unstar(target)? }
+                    true
+                } catch { _ => false }
+                let _ = replies.send(.Liked { id: move id, value, ok })
+            }
+        }
+    }
+}

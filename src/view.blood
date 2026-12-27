@@ -1,0 +1,171 @@
+namespace still
+
+@derive(Copy)
+struct Palette {
+    base: ui.Color
+    panel: ui.Color
+    line: ui.Color
+    ink: ui.Color
+    muted: ui.Color
+    blue: ui.Color
+    select: ui.Color
+    pink: ui.Color
+}
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+fn palette(light: bool) -> Palette {
+    if light {
+        Palette { base: rgb(0xeff1f5), panel: rgb(0xe6e9ef), line: rgb(0xccd0da), ink: rgb(0x4c4f69), muted: rgb(0x6c6f85), blue: rgb(0x1e66f5), select: rgb(0xd5e2fc), pink: rgb(0xd20f39) }
+    } else {
+        Palette { base: rgb(0x24273a), panel: rgb(0x1e2030), line: rgb(0x363a4f), ink: rgb(0xcad3f5), muted: rgb(0x939ab7), blue: rgb(0x8aadf4), select: rgb(0x354262), pink: rgb(0xed8796) }
+    }
+}
+
+fn font(mut v: ui.View<Msg>, c: ui.Color, pt: f32, bold: bool) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(c), font: ui.Font.sized(pt, if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }) })
+}
+
+fn label(mut v: ui.View<Msg>, key: str, value: str, color: ui.Color, size: f32) {
+    v.text(key, value, font(mut v, color, size, false))
+}
+
+fn icon(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, size: f32) {
+    v.system_symbol(key, symbol, size + 6.0, size, 1, .Color { color: c })
+}
+
+fn control(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, move msg: Msg) {
+    let style = v.style(ui.Style { radius: 7.0, hover_bg: .Some(c.with_alpha(0.12)) })
+    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style }) { mut v =>
+        icon(mut v, "icon", symbol, c, 15.0)
+    }
+    v.on_click(move msg)
+}
+
+fn time_text(seconds: u64) -> str {
+    let n = seconds % 60
+    if n < 10 { "${seconds / 60}:0$n" } else { "${seconds / 60}:$n" }
+}
+
+fn symbol(kind: Kind) -> str {
+    match kind {
+        .Artist => "music.mic"
+        .Album => "opticaldisc"
+        .Folder => "folder"
+        _ => "music.note"
+    }
+}
+
+fn heart(mut v: ui.View<Msg>, s: State, id: u64, p: Palette) {
+    let yes = s.lib.items[id].liked
+    let busy = !s.pending.is_empty() && s.pending == s.lib.items[id].id
+    control(mut v, "like", if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }, if yes { p.pink } else { p.muted }, .Like(id))
+}
+
+fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
+    let symbols: [str; 5] = ["music.mic", "square.stack", "music.note", "folder", "heart"]
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(10.0, 16.0) })
+    v.col("sidebar", ui.Box { w: .Fixed(if compact { 62.0 } else { 183.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
+        for i in 0..5u64 {
+            let active = s.prefs.section == i
+            let ink = if active { p.blue } else { p.ink }
+            let style = v.style(ui.Style { bg: if active { .Some(p.select) } else { .None }, hover_bg: .Some(p.line), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row_ix(i, ui.Box { h: .Fixed(38.0), gap: 9.0, align: .Center, style }) { mut v =>
+                icon(mut v, "type", symbols[i], ink, 15.0)
+                if !compact {
+                    v.text_box("name", SECTIONS[i], .Fill, .Hug, font(mut v, ink, 14.0, active))
+                    label(mut v, "hint", "⌘${i + 1}", p.muted, 11.0)
+                }
+            }
+            v.on_click(.Section(i))
+        }
+        v.space()
+        if !compact { label(mut v, "source", if s.demo { "   Demo library" } else { "   Navidrome" }, p.muted, 12.0) }
+        if !s.demo {
+            if compact { control(mut v, "logout", "rectangle.portrait.and.arrow.right", p.muted, .Forget) }
+            else {
+                label(mut v, "logout", "   Disconnect & forget", p.muted, 12.0)
+                v.on_click(.Forget)
+            }
+        }
+    }
+}
+
+fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, side: i64) {
+    let active = side <= 0 && i == page.pos
+    let playing = current(s) == id
+    let c = if (active && side == 0) || playing { p.blue } else { p.ink }
+    let track = s.lib.items[id].kind == .Track
+    let style = v.style(ui.Style {
+        bg: if active { .Some(if side == 0 { p.select } else { p.line }) } else { .None },
+        border: .Some(p.blue), border_w: if active && side == 0 { 1.0 } else { 0.0 },
+        hover_bg: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), clip_children: true
+    })
+    v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style }) { mut v =>
+        v.on_click(.Pick(Page { id: page.id, pos: i }))
+        if track && s.lib.items[page.id].kind == .Album && !playing {
+            label(mut v, "n", "${i+1}", p.muted, 12.0)
+        } else {
+            icon(mut v, "glyph", if playing { "waveform" } else { symbol(s.lib.items[id].kind) }, if active || playing { c } else { p.muted }, 13.0)
+        }
+        v.text_box("name", s.lib.items[id].title, .Fill, .Hug, font(mut v, c, 14.0, active))
+        if track {
+            if side == 0 && s.prefs.width > 930.0 && s.lib.items[page.id].kind != .Album {
+                v.text_box("by", s.lib.items[id].artist, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
+            }
+            heart(mut v, s, id, p)
+            label(mut v, "time", time_text(s.lib.items[id].seconds), p.muted, 12.0)
+        } else {
+            let year = s.lib.items[id].year
+            let count = s.lib.items[id].children.len()
+            label(mut v, "count", if year > 0 { "$year" } else { "$count" }, p.muted, 12.0)
+        }
+    }
+}
+
+fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
+    let count = s.lib.items[page.id].children.len()
+    let style = v.style(ui.Style { pad: ui.Insets.xy(10.0, 8.0), clip_children: true })
+    let width: ui.Sizing = if side < 0 { .Fixed(s.prefs.width * 0.21) } else { .Fill }
+    v.col("column$side", ui.Box { w: width, h: .Fill, style }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 15.0, true))
+            label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 12.0)
+        }
+        if count == 0 { label(mut v, "empty", if page.id == SEARCH { "  No matches" } else { "  No songs yet" }, p.muted, 13.0) }
+        for i in page.top..std.num.min(count, page.top + s.rows) {
+            row(mut v, s, p, page, i, s.lib.items[page.id].children[i], side)
+        }
+    }
+}
+
+fn details(mut v: ui.View<Msg>, item: Item, p: Palette) {
+    v.col("details", ui.Box { h: .Fill, pad: ui.Insets.all(26.0), gap: 14.0 }) { mut v =>
+        let tile = v.style(ui.Style { bg: .Some(p.select), radius: 14.0 })
+        v.row("tile", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0), align: .Center, justify: .Center, style: tile }) { mut v =>
+            icon(mut v, "art", "waveform", p.blue, 42.0)
+        }
+        v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 21.0, true))
+        v.text_box("artist", item.artist, .Fill, .Hug, font(mut v, p.blue, 15.0, false))
+        v.text_box("album", item.album, .Fill, .Hug, font(mut v, p.ink, 14.0, false))
+        if item.year > 0 { label(mut v, "year", "${item.year}", p.muted, 13.0) }
+        label(mut v, "format", "${time_text(item.seconds)}   ·   ${item.format}", p.muted, 13.0)
+        v.text_box("path", item.path, .Fill, .Hug, font(mut v, p.muted, 12.0, false))
+    }
+}
+
+fn columns(mut v: ui.View<Msg>, s: State, p: Palette) {
+    let line = v.style(ui.Style { bg: .Some(p.line) })
+    let divider = ui.Box { w: .Fixed(1.0), h: .Fill, style: line }
+    if !s.parents.is_empty() && s.prefs.width >= 970.0 {
+        column(mut v, s, p, s.parents[s.parents.len()-1], -1)
+        v.rect("left", divider)
+    }
+    column(mut v, s, p, s.page, 0)
+    let id = selected(s)
+    if id != 0 && s.prefs.width >= 725.0 {
+        v.rect("right", divider)
+        if s.lib.items[id].kind == .Track { details(mut v, s.lib.items[id], p) }
+        else { column(mut v, s, p, Page { id }, 1) }
+    }
+}
