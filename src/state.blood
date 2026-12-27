@@ -15,6 +15,7 @@ struct Settings {
 }
 
 struct State {
+    brand: ui.ImageId = ui.ImageId.none()
     covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
     fetching: str = ""
     candidate: str = ""

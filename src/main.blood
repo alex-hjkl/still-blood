@@ -30,6 +30,7 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
     if !sh.is_open() { return 2 }
     defer sh.close()
     let _ = sh.set_min_size(620.0, 480.0)
+    s.brand = load_brand(mut sh)
     let w = ui.Scene.open<Msg>(512, s.prefs.width, s.prefs.height)
     let events = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText {}

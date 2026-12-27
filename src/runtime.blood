@@ -1,5 +1,27 @@
 namespace still
 
+fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Fs, ui.WindowHost } {
+    let paths: [str; 3] = [
+        "assets/app-icon/still-blood.png",
+        "../Resources/still-blood.png",
+        "build/StillBlood.app/Contents/Resources/still-blood.png"
+    ]
+    for path in paths {
+        let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+        if bytes is .Some(raw) {
+            let decoded: Option<image.Image> = try {
+                .Some(image.decode(raw, image.Caps { max_pixels: 1048576 })?)
+            } catch {
+                image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None
+            }
+            if decoded is .Some(img) {
+                return sh.upload_image(img.pixels, img.w.to_u64(), img.h.to_u64())
+            }
+        }
+    }
+    ui.ImageId.none()
+}
+
 fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
     needs { VaultSys, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
@@ -14,7 +36,8 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
             if s.covers.lookup(id) is .Some(img) && !img.is_none() { sh.release_image(img) }
         }
         let prefs = s.prefs
-        s = State { prefs }
+        let brand = s.brand
+        s = State { prefs, brand }
         if !cleared || !removed {
             s.status = "Could not remove all saved data."
             s.status_error = true

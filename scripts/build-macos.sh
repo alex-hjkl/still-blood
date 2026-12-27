@@ -17,6 +17,7 @@ rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp build/StillBlood "$bundle/Contents/MacOS/StillBlood"
 cp assets/app-icon/still-blood.icns "$bundle/Contents/Resources/StillBlood.icns"
+cp assets/app-icon/still-blood.png "$bundle/Contents/Resources/still-blood.png"
 
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
