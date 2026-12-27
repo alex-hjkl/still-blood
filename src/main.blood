@@ -81,8 +81,7 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channe
             _ => {
                 s.play.playing = false
                 s.play.command = .None
-                s.status = "Playback failed. Press Space to retry."
-                s.status_error = true
+                s.status = problem("Playback failed. Press Space to retry.")
                 std.Log.error("playback error", [])
                 player.stop() catch {
                     stop_err => {

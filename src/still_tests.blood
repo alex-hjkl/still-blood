@@ -642,10 +642,9 @@ test "resuming playback clears its error" {
     let s = demo_state()
     play_first(mut s)
     s.play.playing = false
-    s.status = "Playback failed. Press Space to retry."
-    s.status_error = true
+    s.status = problem("Playback failed. Press Space to retry.")
     dispatch(mut s, .Play)
-    assert s.play.playing && s.status.is_empty() && !s.status_error
+    assert s.play.playing && s.status.text.is_empty() && !s.status.error
 }
 
 test "seeking works without a known duration" {
@@ -667,11 +666,11 @@ test "status bar keeps the selected row visible" {
     let _ = fit(mut s)
     let rows = s.nav.rows
     dispatch(mut s, .Edge(true))
-    s.status = "Refreshing library…"
+    s.status = info("Refreshing library…")
     assert fit(mut s) && s.nav.rows < rows
     assert s.nav.page.pos < s.nav.page.top + s.nav.rows
     assert !fit(mut s)
-    s.status = ""
+    s.status = Notice {}
     assert fit(mut s) && s.nav.rows == rows
 }
 
@@ -690,11 +689,10 @@ test "blocked actions explain a running refresh" {
     s.connection.loading = true
     let id = s.lib.items[SONGS].children[0]
     dispatch(mut s, .Like(id))
-    assert s.status_error && s.connection.pending.is_empty()
-    s.status = ""
-    s.status_error = false
+    assert s.status.error && s.connection.pending.is_empty()
+    s.status = Notice {}
     dispatch(mut s, .Forget)
-    assert s.status_error && !s.connection.forget
+    assert s.status.error && s.connection.command == .None
 }
 
 test "cover eviction spares visible artwork" {
@@ -708,4 +706,55 @@ test "cover eviction spares visible artwork" {
     assert stale_cover(s).is_empty()
     let _ = s.art.covers.insert("old", ui.ImageId.none())
     assert stale_cover(s) == "old"
+}
+
+test "connection commands sign in, send a like and forget the account" {
+    let env = std.sys.EnvMap.from([("HOME", "/home")])?
+    provide {
+        ui.WindowHost, std.sys.MemFs, std.sys.Clock.Test, ui.desktop.CredentialHost.Memory,
+        std.sys.Env.Fixed(move env)
+    } {
+        let sh = ui.Window.open(320.0, 200.0, "sync", .Dark, .Headless { scale: .Scale1x })
+        assert sh.is_open()
+        defer sh.close()
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let covers = std.sync.Channel.unbounded<Job>()
+        let likes = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let s = State {}
+        dispatch(mut s, .Connect)
+        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert s.status.error && !s.connection.loading && s.connection.command == .None
+
+        s.connection.login = Account { url: "https://music.example", user: "u", password: "p" }
+        s.connection.remember = true
+        dispatch(mut s, .Connect)
+        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert s.connection.loading && jobs.len() == 1
+        let _ = replies.send(.Loaded { lib: demo_library(), cached: false })
+        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert s.connection.connected && !s.connection.loading && vault_load().is_some()
+
+        let id = s.lib.items[SONGS].children[0]
+        let liked = s.lib.items[id].liked
+        dispatch(mut s, .Like(id))
+        let _ = synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert likes.len() == 1 && !s.connection.pending.is_empty()
+        let _ = replies.send(.Liked { session: s.connection.session, id: s.lib.items[id].id.clone(), value: !liked, ok: true })
+        let _ = synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert s.lib.items[id].liked != liked && s.connection.pending.is_empty()
+
+        let stored = try { save(s)?; true } catch { std.sys.IoError => false }
+        assert stored
+        assert read_file(session_file(s.connection.login)).is_some()
+        let file = session_file(s.connection.login)
+        dispatch(mut s, .Forget)
+        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert !s.connection.connected && s.connection.login.password.is_empty()
+        assert vault_load() is .None && read_file(file) is .None
+        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+        let _ = std.sync.Channel.into_vec<Job>(move covers)
+        let _ = std.sync.Channel.into_vec<Job>(move likes)
+        let _ = std.sync.Channel.into_vec<Update>(move replies)
+    }
 }

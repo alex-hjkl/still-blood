@@ -40,6 +40,7 @@ struct Library {
 fn library() -> Library {
     let lib = Library {}
     for name in SECTIONS { lib.items.push(Item { kind: .Root, title: name.clone() }) }
+    lib.items[FOLDERS].kind = .Folder
     move lib
 }
 
@@ -118,16 +119,14 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
 }
 
 @budget(max_heap_allocs: 0)
-fn compare(a: Item, b: Item, parent: Kind, is_folders: bool) -> Ordering {
+fn compare(a: Item, b: Item, parent: Kind) -> Ordering {
     if parent == .Artist && a.year != b.year { return a.year.cmp(b.year) }
     if parent == .Album {
         if a.disc != b.disc { return a.disc.cmp(b.disc) }
         if a.number != b.number { return a.number.cmp(b.number) }
     }
     if a.kind != b.kind { return if a.kind == .Folder { .Less } else { .Greater } }
-    if (parent == .Folder || is_folders) && a.kind == .Track {
-        return a.path_key.cmp(b.path_key)
-    }
+    if parent == .Folder && a.kind == .Track { return a.path_key.cmp(b.path_key) }
     a.key.cmp(b.key)
 }
 
@@ -135,8 +134,7 @@ fn finish(mut lib: Library) {
     for i in 0..lib.items.len() {
         if lib.items[i].children.len() < 2 { continue }
         let rows = std.mem.replace(mut lib.items[i].children, [])
-        let is_folders = i == FOLDERS
-        rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind, is_folders) })
+        rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind) })
         lib.items[i].children = move rows
     }
     lib.lines.clear()

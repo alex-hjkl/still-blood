@@ -19,6 +19,9 @@ struct Settings {
 @derive(Copy, Eq)
 enum AudioCommand { None, Stop, Load, Seek }
 
+@derive(Copy, Eq)
+enum ConnectionCommand { None, Connect, Forget, Like }
+
 struct ArtworkCache {
     retry: Map<str, u64> = Map.new<str, u64>()
     covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
@@ -62,11 +65,15 @@ struct Connection {
     remember: bool = false
     connected: bool = false
     loading: bool = false
-    connect: bool = false
-    forget: bool = false
+    command: ConnectionCommand = .None
     pending: str = ""
-    like: str = ""
 }
+
+struct Notice { text: str = "", error: bool = false }
+
+fn info(move text: str) -> Notice { Notice { text: move text } }
+
+fn problem(move text: str) -> Notice { Notice { text: move text, error: true } }
 
 struct State {
     connection: Connection = Connection {}
@@ -77,8 +84,7 @@ struct State {
     lib: Library = library()
     prefs: Settings = Settings {}
     demo: bool = false
-    status: str = ""
-    status_error: bool = false
+    status: Notice = Notice {}
 }
 
 @budget(max_heap_allocs: 0)
@@ -105,7 +111,7 @@ fn adjust(mut s: State, pos: i64) {
 
 /// Match the visible row count to the window. The status bar takes space from the list.
 fn fit(mut s: State) -> bool {
-    let bar: f32 = if s.status.is_empty() { 0.0 } else { STATUS_HEIGHT }
+    let bar: f32 = if s.status.text.is_empty() { 0.0 } else { STATUS_HEIGHT }
     let rows = std.num.max(1.0, (s.prefs.height - 198.0 - bar) / 36.0).to_u64()
     if rows == s.nav.rows { return false }
     s.nav.rows = rows
@@ -167,7 +173,13 @@ fn start(mut s: State) {
     s.play.scrub = .None
     s.play.playing = true
     s.play.command = .Load
-    s.status = ""
+    s.status = Notice {}
+}
+
+fn play_songs(mut s: State, move songs: Vec<u64>, first: u64) {
+    s.play.queue = move songs
+    reorder(mut s, first)
+    start(mut s)
 }
 
 fn open_item(mut s: State, play: bool) {
@@ -180,7 +192,7 @@ fn open_item(mut s: State, play: bool) {
         return
     }
     let songs: Vec<u64> = []
-    let folder = s.nav.page.id == FOLDERS || s.lib.items[s.nav.page.id].kind == .Folder
+    let folder = s.lib.items[s.nav.page.id].kind == .Folder
     if track && play && folder { collect(s.lib, s.nav.page.id, mut songs) }
     else if track {
         for row in s.lib.items[s.nav.page.id].children {
@@ -190,9 +202,7 @@ fn open_item(mut s: State, play: bool) {
     if songs.is_empty() { return }
     let from_start = play && (folder || s.nav.page.id == LIKED || s.lib.items[s.nav.page.id].kind == .Album)
     let target = if track && !from_start { id } else { songs[0] }
-    s.play.queue = move songs
-    reorder(mut s, target)
-    start(mut s)
+    play_songs(mut s, move songs, target)
 }
 
 fn set_like(mut s: State, id: u64, yes: bool) {
@@ -207,16 +217,15 @@ fn set_like(mut s: State, id: u64, yes: bool) {
 }
 
 fn wait_for_refresh(mut s: State) {
-    s.status = "Library is refreshing. Try again when it finishes."
-    s.status_error = true
+    s.status = problem("Library is refreshing. Try again when it finishes.")
 }
 
 fn toggle_like(mut s: State, id: u64) {
     if id == 0 || s.lib.items[id].kind != .Track || !s.connection.pending.is_empty() { return }
     if s.demo { set_like(mut s, id, !s.lib.items[id].liked); return }
-    if s.connection.loading || s.connection.connect { wait_for_refresh(mut s); return }
+    if s.connection.loading || s.connection.command != .None { wait_for_refresh(mut s); return }
     s.connection.pending = s.lib.items[id].id.clone()
-    s.connection.like = s.connection.pending.clone()
+    s.connection.command = .Like
 }
 
 fn advance(mut s: State, delta: i64) {

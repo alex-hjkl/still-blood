@@ -84,10 +84,12 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     shortcut(mut v, 'r', 'к', plain, .Refresh)
 }
 
+fn search_field() -> ui.Id { ui.key("root").child("app").child("top").child("query") }
+
 fn step(mut s: State, delta: i64) {
     if s.nav.help {
-        let shown = std.num.max(6u64, std.num.min(14u64, s.nav.rows)).to_i64()
-        s.nav.help_top = std.num.clamp(s.nav.help_top.to_i64() + delta, 0, std.num.max(0, 20 - shown)).to_u64()
+        let hidden = SHORTCUTS.len().to_i64() - help_rows(s).to_i64()
+        s.nav.help_top = std.num.clamp(s.nav.help_top.to_i64() + delta, 0, std.num.max(0, hidden)).to_u64()
     } else { adjust(mut s, s.nav.page.pos.to_i64() + delta) }
 }
 
@@ -122,32 +124,32 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Find => {
             s.nav.help = false
             s.nav.editing = true
-            cmds.focus(ui.key("root").child("app").child("top").child("query"))
+            cmds.focus(search_field())
         }
         .Focus(value) => s.nav.editing = value
         .Query(value) => update_query(mut s, move value)
         .ClearQuery => {
             update_query(mut s, "")
             s.nav.editing = true
-            cmds.focus(ui.key("root").child("app").child("top").child("query"))
+            cmds.focus(search_field())
         }
         .Done | .Escape if s.nav.editing => { s.nav.editing = false; cmds.focus(ui.Id.none()) }
         .Done => {}
         .Escape => {
             if s.nav.help { s.nav.help = false }
             else if !s.nav.query.is_empty() { update_query(mut s, "") }
-            else { s.status = ""; s.status_error = false; back(mut s) }
+            else { s.status = Notice {}; back(mut s) }
         }
-        .ClearStatus => { s.status = ""; s.status_error = false }
+        .ClearStatus => { s.status = Notice {} }
         .Help => { s.nav.help = !s.nav.help; s.nav.help_top = 0 }
         .Compact => s.prefs.compact = !s.prefs.compact
         .Theme => s.prefs.light = !s.prefs.light
         .Quit => cmds.quit()
-        .Refresh => if !s.demo && !s.connection.loading && s.connection.pending.is_empty() { s.connection.connect = true }
+        .Refresh => if !s.demo && !s.connection.loading && s.connection.command == .None && s.connection.pending.is_empty() { s.connection.command = .Connect }
         .Play => {
             if current(s) != 0 {
                 s.play.playing = !s.play.playing
-                if s.play.playing && s.status_error { s.status = ""; s.status_error = false }
+                if s.play.playing && s.status.error { s.status = Notice {} }
             }
             else if !s.nav.help { open_item(mut s, false) }
         }
@@ -171,9 +173,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             collect(s.lib, s.nav.page.id, mut songs)
             if !songs.is_empty() {
                 let first = songs[0]
-                s.play.queue = move songs
-                reorder(mut s, first)
-                start(mut s)
+                play_songs(mut s, move songs, first)
             }
         }
         .Volume(delta) => { s.play.muted = false; s.prefs.volume = std.num.clamp(s.prefs.volume + delta, 0, 100) }
@@ -195,9 +195,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .User(value) => if !s.connection.loading { s.connection.login.user = move value }
         .Password(value) => if !s.connection.loading { password_edit(mut s, move value) }
         .Remember => s.connection.remember = !s.connection.remember
-        .Connect => if !s.connection.loading { s.connection.connect = true }
+        .Connect => if !s.connection.loading { s.connection.command = .Connect }
         .Forget => if !s.demo {
-            if s.connection.loading { wait_for_refresh(mut s) } else { s.connection.forget = true }
+            if s.connection.loading { wait_for_refresh(mut s) } else { s.connection.command = .Forget }
         }
     }
     move cmds

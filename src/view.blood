@@ -6,7 +6,7 @@ struct Palette {
     line: ui.Color
     ink: ui.Color
     muted: ui.Color
-    blue: ui.Color
+    accent: ui.Color
     select: ui.Color
     pink: ui.Color
 }
@@ -18,13 +18,13 @@ fn palette(light: bool) -> Palette {
         Palette {
             base: rgb(0xf4f3f4), panel: rgb(0xeae8ea), line: rgb(0xd5d0d5),
             ink: rgb(0x1f1c1f), muted: rgb(0x696169),
-            blue: rgb(0xb81d33), select: rgb(0xf2dde1), pink: rgb(0xd4223b)
+            accent: rgb(0xb81d33), select: rgb(0xf2dde1), pink: rgb(0xd4223b)
         }
     } else {
         Palette {
             base: rgb(0x212024), panel: rgb(0x1a191d), line: rgb(0x343139),
             ink: rgb(0xede8ea), muted: rgb(0x9a929b),
-            blue: rgb(0xdc3a4d), select: rgb(0x3a1d24), pink: rgb(0xf05668)
+            accent: rgb(0xdc3a4d), select: rgb(0x3a1d24), pink: rgb(0xf05668)
         }
     }
 }
@@ -93,7 +93,7 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
     v.col("sidebar", ui.Box { w: .Fixed(if compact { 61.0 } else { 196.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
         for i in 0..5u64 {
             let active = s.prefs.section == i
-            let ink = if active { p.blue } else { p.ink }
+            let ink = if active { p.accent } else { p.ink }
             let style = v.style(ui.Style { bg: if active { .Some(p.select) } else { .None }, hover_bg: .Some(p.line), radius: 8.0, pad: ui.Insets.xy(10.0, 0.0) })
             v.row_ix(i, ui.Box { h: .Fixed(38.0), gap: 9.0, align: .Center, style }) { mut v =>
                 icon(mut v, "type", symbols[i], ink, 15.0)
@@ -126,11 +126,11 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
 fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, side: i64) {
     let active = side <= 0 && i == page.pos
     let playing = current(s) == id
-    let c = if (active && side == 0) || playing { p.blue } else { p.ink }
+    let c = if (active && side == 0) || playing { p.accent } else { p.ink }
     let track = s.lib.items[id].kind == .Track
     let style = v.style(ui.Style {
         bg: if active { .Some(if side == 0 { p.select } else { p.line }) } else { .None },
-        border: .Some(p.blue), border_w: if active && side == 0 { 1.0 } else { 0.0 },
+        border: .Some(p.accent), border_w: if active && side == 0 { 1.0 } else { 0.0 },
         hover_bg: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), clip_children: true
     })
     v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center, style }) { mut v =>
@@ -142,7 +142,7 @@ fn row(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, i: u64, id: u64, s
                 icon(mut v, "glyph", if playing { "waveform" } else { symbol(s.lib.items[id].kind) }, if active || playing { c } else { p.muted }, 13.0)
             }
         }
-        let in_folder = page.id == FOLDERS || s.lib.items[page.id].kind == .Folder
+        let in_folder = s.lib.items[page.id].kind == .Folder
         let row_title = if track && in_folder && !s.lib.items[id].path.is_empty() {
             file_name(s.lib.items[id].path)
         } else { s.lib.items[id].title.clone() }
@@ -168,8 +168,8 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
     v.col("column$side", ui.Box { w: width, h: .Fill, style }) { mut v =>
         v.row("title", ui.Box { h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 13.5, true))
-            if side == 0 && (page.id == FOLDERS || s.lib.items[page.id].kind == .Folder) {
-                control(mut v, "play", "play.fill", p.blue, .FolderPlay)
+            if side == 0 && s.lib.items[page.id].kind == .Folder {
+                control(mut v, "play", "play.fill", p.accent, .FolderPlay)
             }
             num_label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 11.5)
         }
@@ -195,7 +195,7 @@ fn details(mut v: ui.View<Msg>, s: State, item: Item, p: Palette) {
             artwork(mut v, s, item.cover, p, 96.0)
         }
         v.text_box("title", item.title, .Fill, .Hug, font(mut v, p.ink, 18.0, true))
-        if !item.artist.is_empty() { v.text_box("artist", item.artist, .Fill, .Hug, font_face(mut v, p.blue, 14.0, ui.FACE_MEDIUM)) }
+        if !item.artist.is_empty() { v.text_box("artist", item.artist, .Fill, .Hug, font_face(mut v, p.accent, 14.0, ui.FACE_MEDIUM)) }
         if !item.album.is_empty() { v.text_box("album", item.album, .Fill, .Hug, font(mut v, p.ink, 13.0, false)) }
         if item.year > 0 { v.text_box("year", "${item.year}", .Fill, .Hug, font_face(mut v, p.muted, 12.0, ui.FACE_TABULAR_MONO)) }
         let meta = if item.format.is_empty() { time_text(item.seconds) } else { "${time_text(item.seconds)}   ·   ${item.format}" }
@@ -226,6 +226,6 @@ fn artwork(mut v: ui.View<Msg>, s: State, key: str, p: Palette, size: f32) {
     } else if !s.brand.is_none() {
         v.image("brand", ui.Size { w: size, h: size }, s.brand)
     } else {
-        icon(mut v, "art", "waveform", p.blue, size * 0.48)
+        icon(mut v, "art", "waveform", p.accent, size * 0.48)
     }
 }

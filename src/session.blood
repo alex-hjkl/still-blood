@@ -117,7 +117,7 @@ fn initialize(mut s: State) needs { std.sys.Env, std.sys.Fs, ui.desktop.Credenti
     }
     s.connection.remember = !s.connection.login.url.is_empty()
     s.connection.warm = s.connection.remember
-    s.connection.connect = s.connection.remember
+    if s.connection.remember { s.connection.command = .Connect }
 }
 
 // Use an owner-only sibling temporary file even on systems with a permissive umask.
