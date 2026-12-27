@@ -17,6 +17,13 @@ fn directory() -> str needs { std.sys.Env } {
     else { "$home/.config/still-blood" }
 }
 
+fn log_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return "" }
+    if std.os.target_os() == 1u8 { "$home/Library/Logs/StillBlood/still.log" }
+    else { "$home/.local/state/still-blood/still.log" }
+}
+
 fn session_file(login: Account) -> str {
     let key = std.hash.xxh64("${login.url.len()}:${login.url}${login.user}", 0)
     "queue-$key.json"

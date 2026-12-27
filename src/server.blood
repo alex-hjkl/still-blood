@@ -33,7 +33,7 @@ fn scan(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: st
 }
 
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
-    needs { http.Client, std.sys.Random, std.sys.Stdio } {
+    needs { http.Client, std.sys.Random, std.Log } {
     let account = Account {}
     loop {
         let job = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
@@ -49,7 +49,8 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     }
                 } catch {
                     err => {
-                        std.sys.Stdio.eprintln("Library scan failed: $err")
+                        let detail = "$err"
+                        std.Log.error("library scan failed", [.Str("error", detail)])
                         .Some(Update.Failed)
                     }
                 }
@@ -64,7 +65,8 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     }
                 } catch {
                     err => {
-                        std.sys.Stdio.eprintln("Cover art fetch failed: $err")
+                        let detail = "$err"
+                        std.Log.warn("cover art fetch failed", [.Str("id", id), .Str("error", detail)])
                         .None
                     }
                 }
@@ -78,7 +80,8 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     true
                 } catch {
                     err => {
-                        std.sys.Stdio.eprintln("Favorite update failed: $err")
+                        let detail = "$err"
+                        std.Log.warn("favorite update failed", [.Str("id", id), .Str("error", detail)])
                         false
                     }
                 }

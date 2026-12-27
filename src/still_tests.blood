@@ -349,7 +349,7 @@ test "worker scans library, likes track and decodes cover art over loopback" {
                 }
             }
             let w_task = fork {
-                provide { http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig {
+                provide { std.Log.Null, http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig {
                     allow_private_ips: true, allow_http: true
                 }) } { worker(requests, replies) }
             }
@@ -398,4 +398,66 @@ test "worker scans library, likes track and decodes cover art over loopback" {
         let _ = std.sync.Channel.into_vec<Job>(move requests)
         let _ = std.sync.Channel.into_vec<Update>(move replies)
     }
+}
+
+test "fuzzy search matches subsequences and ranks relevance" {
+    let lib = demo_library()
+    search(mut lib, "blu hr")
+    assert !lib.items[SEARCH].children.is_empty()
+    let has_blue_hour = for id in lib.items[SEARCH].children {
+        if lib.items[id].title == "Blue Hour" { break true }
+    } else { false }
+    assert has_blue_hour
+
+    search(mut lib, "aer blu")
+    assert !lib.items[SEARCH].children.is_empty()
+    assert lib.items[lib.items[SEARCH].children[0]].title == "Aerial Blue"
+}
+
+test "state machine preserves invariants across randomized input sequence" {
+    let s = demo_state()
+    let seed = 9991u64
+    let queries: [str; 4] = ["blue", "hr", "fenn", ""]
+    for _ in 0..250u64 {
+        seed = seed.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let pick = (seed >> 33) % 18
+        let arg = (seed >> 17) % 5
+        let msg: Msg = match pick {
+            0 => .Step(1)
+            1 => .Step(-1)
+            2 => .Step(5)
+            3 => .Edge(true)
+            4 => .Edge(false)
+            5 => .G
+            6 => .Open(false)
+            7 => .Open(true)
+            8 => .Back
+            9 => .Section(arg)
+            10 => .Query(queries[arg % 4].clone())
+            11 => .ClearQuery
+            12 => .Shuffle
+            13 => .Skip(if arg % 2 == 0 { 1 } else { -1 })
+            14 => .Like(0)
+            15 => .Volume(if arg % 2 == 0 { 15 } else { -15 })
+            16 => .Scrub(0.4)
+            _ => .Escape
+        }
+        dispatch(mut s, move msg)
+        assert s.page.id < s.lib.items.len()
+        assert s.prefs.volume >= 0 && s.prefs.volume <= 100
+        assert s.order.len() == s.queue.len()
+        let n = s.lib.items[s.page.id].children.len()
+        if n > 0 {
+            assert s.page.pos < n
+            assert s.page.top <= s.page.pos
+        }
+        if !s.order.is_empty() {
+            assert s.cursor < s.order.len()
+        }
+    }
+    let saved = snapshot(s)
+    let restored = demo_state()
+    restore(mut restored, saved)
+    assert restored.order.len() == restored.queue.len()
+    assert restored.page.id < restored.lib.items.len()
 }

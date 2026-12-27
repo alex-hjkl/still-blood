@@ -83,7 +83,8 @@ Clicking the now-playing track info in the player bar reveals the playing track 
 - **macOS preferences & queues**: `~/Library/Application Support/Still Blood/`
   - `settings.json` — theme, volume, shuffle, sidebar mode, window dimensions, last section
   - `queue-<hash>.json` — saved queue, shuffle order, playback position, and navigation trail per account
-- **Credentials**: macOS Keychain (`service: "still-blood"`, `account: "credentials"`)
+- **Credentials**: macOS Keychain (`service: "still-blood"`, `account: "credentials"`) via `ui.desktop.CredentialHost`
+- **Diagnostic log**: `~/Library/Logs/StillBlood/still.log` (JSONL with 2 MB rotation via Blood's `pkg/log`; `~/.local/state/still-blood/still.log` on Linux)
 - **Linux fallback**: `~/.config/still-blood/`
 
 Demo mode does not overwrite saved settings or queues.

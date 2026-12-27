@@ -1,31 +1,45 @@
 namespace still
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live, mpv.Native, std.tasks.PoolTasks } {
-        let demo = std.sys.Env.arg(0) == .Some("--demo")
-        let s = State { demo, connected: demo, rng: std.rand.seeded(std.sys.Clock.now()) }
-        initialize(mut s)
-        let requests = std.sync.Channel.unbounded<Job>()
-        let replies = std.sync.Channel.unbounded<Update>()
-        let code = scope {
-            let task = fork {
-                provide { http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig {
-                    allow_private_ips: true, allow_http: true
-                }) } { worker(requests, replies) }
-            }
-            let result = window(mut s, requests, replies)
-            let _ = requests.send(.Stop)
-            let _ = std.tasks.Task.join(move task)
-            result
+    provide {
+        std.sys.Host, ui.WindowHost, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live,
+        mpv.Native, std.tasks.PoolTasks, http.DnsLookup,
+        http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true })
+    } {
+        let path = log_path()
+        if !path.is_empty() {
+            let ran: Option<u8> = try {
+                provide { std.Log.Null, log.File(log.File.Config {
+                    path, min_level: .Info, max_bytes: 2097152u64, keep: 2u8, create_parent_dir: true
+                }) } { .Some(run_app()) }
+            } catch { std.sys.IoError { .. } => .None }
+            if ran is .Some(code) { return code }
         }
-        let _ = std.sync.Channel.into_vec<Job>(move requests)
-        let _ = std.sync.Channel.into_vec<Update>(move replies)
-        code
+        provide { std.Log.Null } { run_app() }
     }
 }
 
+fn run_app() -> u8
+    needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Random, ui.WindowHost, ui.desktop.CredentialHost, mpv.Native, std.tasks.Tasks, http.Client, std.Log } {
+    let demo = std.sys.Env.arg(0) == .Some("--demo")
+    let s = State { demo, connected: demo, rng: std.rand.seeded(std.sys.Clock.now()) }
+    initialize(mut s)
+    let requests = std.sync.Channel.unbounded<Job>()
+    let replies = std.sync.Channel.unbounded<Update>()
+    let code = scope {
+        let task = fork { worker(requests, replies) }
+        let result = window(mut s, requests, replies)
+        let _ = requests.send(.Stop)
+        let _ = std.tasks.Task.join(move task)
+        result
+    }
+    let _ = std.sync.Channel.into_vec<Job>(move requests)
+    let _ = std.sync.Channel.into_vec<Update>(move replies)
+    code
+}
+
 fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> u8
-    needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, ui.desktop.CredentialHost } {
+    needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, ui.desktop.CredentialHost, std.Log } {
     let sh = ui.Window.open(s.prefs.width, s.prefs.height, "StillBlood", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -36,7 +50,14 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
     let text = ui.OutlineText {}
     let config = mpv.Config { paused: true, network_timeout_seconds: 15 }
     if s.demo || std.sys.Env.arg(0) == .Some("--silent") { config.audio_output = .Some("null") }
-    let player = mpv.Player.open(config) catch { _ => { std.sys.Stdio.eprintln("Unable to open libmpv"); return 3 } }
+    let player = mpv.Player.open(config) catch {
+        err => {
+            let detail = "$err"
+            std.Log.error("unable to open libmpv", [.Str("error", detail)])
+            std.sys.Stdio.eprintln("Unable to open libmpv")
+            return 3
+        }
+    }
     defer mpv.Player.close(move player)
     let transport = Transport {}
     let light = false
@@ -49,7 +70,13 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
                 s.reload = false
                 s.status = "Playback failed. Press Space to retry."
                 s.status_error = true
-                player.stop() catch { stop_err => std.sys.Stdio.eprintln("Could not stop libmpv: $stop_err") }
+                std.Log.error("playback error", [])
+                player.stop() catch {
+                    stop_err => {
+                        let detail = "$stop_err"
+                        std.Log.warn("could not stop libmpv", [.Str("error", detail)])
+                    }
+                }
                 transport = Transport {}
                 true
             }
@@ -73,6 +100,12 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
             adjust(mut s, s.page.pos.to_i64())
         }
     }
-    save(s) catch { _ => std.sys.Stdio.eprintln("Could not save Still settings or queue") }
+    save(s) catch {
+        err => {
+            let detail = "$err"
+            std.Log.warn("could not save settings or queue", [.Str("error", detail)])
+            std.sys.Stdio.eprintln("Could not save Still settings or queue")
+        }
+    }
     0
 }

@@ -3,6 +3,8 @@ Package {
  entry: "still.main"
  caps: [.Env, .Stdio, .Clock, .Fs, .Net, .Process, .Random, .Scheduler]
  deps: [
+ Dep { name: "fuzzy", source: .Blood }
+ Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
  Dep { name: "image", source: .Blood }
  Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
  Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }

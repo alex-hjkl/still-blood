@@ -55,14 +55,19 @@ struct State {
     rng: std.rand.Rng = std.rand.seeded(47)
 }
 
+@budget(max_heap_allocs: 0)
 fn selected(s: State) -> u64 { s.lib.items[s.page.id].children.get(s.page.pos) ?? 0 }
+
+@budget(max_heap_allocs: 0)
 fn current(s: State) -> u64 { s.order.get(s.cursor) ?? 0 }
 
+@budget(max_heap_allocs: 0)
 fn locate(rows: [u64], id: u64) -> u64 {
     for i in 0..rows.len() { if rows[i] == id { return i } }
     0
 }
 
+@budget(max_heap_allocs: 0)
 fn adjust(mut s: State, pos: i64) {
     let n = s.lib.items[s.page.id].children.len()
     s.page.pos = std.num.clamp(pos, 0, std.num.max(0, n.to_i64() - 1)).to_u64()
