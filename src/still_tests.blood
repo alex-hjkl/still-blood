@@ -1,2 +1,234 @@
 namespace still
-test "demo" { let lib = demo_library(); assert lib.items[0].children.len() == 23 }
+
+fn demo_state() -> State {
+    State { demo: true, connected: true, lib: demo_library(), rows: 10, rng: std.rand.seeded(42) }
+}
+
+fn dispatch(mut s: State, move msg: Msg) {
+    let _ = on(mut s, move msg, ui.Cmds.new<Msg>())
+}
+
+test "demo catalog structure and sorting" {
+    let lib = demo_library()
+    assert lib.items[0].children.len() == 23
+    assert lib.items[1].children.len() > 23
+    assert lib.items[2].children.len() > 200
+    assert lib.items[3].children.len() == 1
+    assert !lib.items[4].children.is_empty()
+
+    // Albums under an artist are sorted oldest first.
+    let artist = lib.items[0].children[0]
+    let albums = lib.items[artist].children
+    assert albums.len() >= 3
+    for i in 1..albums.len() {
+        assert lib.items[albums[i - 1]].year <= lib.items[albums[i]].year
+    }
+
+    // Tracks under an album are sorted by disc and track number.
+    let album = albums[0]
+    let tracks = lib.items[album].children
+    assert tracks.len() >= 7
+    for i in 1..tracks.len() {
+        assert lib.items[tracks[i - 1]].number <= lib.items[tracks[i]].number
+    }
+}
+
+test "library indexing deduplicates and builds folder hierarchy" {
+    let lib = library()
+    add_song(mut lib, subsonic.Song {
+        id: "s1", title: "Second", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("Library\\Sub\\02.flac"), disc_number: .Some(1), track: .Some(2),
+        year: .Some(2020), duration: .Some(180), suffix: .Some("FLAC"), bit_rate: .Some(950)
+    })
+    add_song(mut lib, subsonic.Song {
+        id: "s1", title: "Duplicate", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("Library/Sub/02.flac"), track: .Some(2), year: .Some(2020), duration: .Some(180)
+    })
+    add_song(mut lib, subsonic.Song {
+        id: "s2", title: "First", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/01.flac"), disc_number: .Some(1), track: .Some(1),
+        year: .Some(2020), duration: .Some(210), starred: .Some("2026-01-01T00:00:00Z")
+    })
+    add_song(mut lib, subsonic.Song {
+        id: "v1", title: "Video", is_video: true
+    })
+    finish(mut lib)
+
+    assert lib.items[2].children.len() == 2
+    assert lib.items[4].children.len() == 1
+    let album = lib.items[1].children[0]
+    assert lib.items[lib.items[album].children[0]].id == "s2"
+    assert lib.items[lib.items[album].children[1]].id == "s1"
+
+    // Folders come before tracks inside the same directory.
+    let root_folder = lib.items[3].children[0]
+    assert lib.items[root_folder].title == "Library"
+    assert lib.items[root_folder].children.len() == 2
+    assert lib.items[lib.items[root_folder].children[0]].kind == .Folder
+    assert lib.items[lib.items[root_folder].children[1]].kind == .Track
+
+    let all: Vec<u64> = []
+    collect(lib, root_folder, mut all)
+    assert all.len() == 2
+}
+
+test "navigation, search restore, gg and G" {
+    let s = demo_state()
+    dispatch(mut s, .Step(3))
+    assert s.page.pos == 3
+    dispatch(mut s, .G)
+    assert s.first_g
+    dispatch(mut s, .G)
+    assert s.page.pos == 0
+    assert !s.first_g
+    dispatch(mut s, .Edge(true))
+    assert s.page.pos == 22
+
+    // Enter artist -> album, then search and clear to restore album view.
+    dispatch(mut s, .Edge(false))
+    dispatch(mut s, .Open(false))
+    assert s.parents.len() == 1
+    let artist_page = s.page.id
+    dispatch(mut s, .Query("blue hour"))
+    assert s.page.id == SEARCH
+    assert !s.lib.items[SEARCH].children.is_empty()
+    dispatch(mut s, .Escape)
+    assert s.page.id == artist_page
+    assert s.query.is_empty()
+}
+
+test "queue, shuffle, advance, reveal and folder play" {
+    let s = demo_state()
+    dispatch(mut s, .Section(2))
+    dispatch(mut s, .Step(2))
+    let chosen = selected(s)
+    dispatch(mut s, .Open(false))
+    assert current(s) == chosen
+    assert s.playing
+
+    // Toggle shuffle keeps the current track at cursor 0.
+    dispatch(mut s, .Shuffle)
+    assert s.prefs.shuffle
+    assert s.cursor == 0
+    assert current(s) == chosen
+    assert s.order.len() == s.queue.len()
+
+    // Previous track restarts after 3 seconds.
+    s.elapsed = 12.0
+    dispatch(mut s, .Skip(-1))
+    assert s.elapsed == 0.0
+    assert s.seek
+    assert s.cursor == 0
+
+    // Next track advances cursor, then previous at 0s returns to 0.
+    dispatch(mut s, .Skip(1))
+    assert s.cursor == 1
+    s.elapsed = 1.0
+    dispatch(mut s, .Skip(-1))
+    assert s.cursor == 0
+
+    // Reveal navigates to Songs and highlights current track.
+    dispatch(mut s, .Section(0))
+    dispatch(mut s, .Reveal)
+    assert s.page.id == 2
+    assert selected(s) == current(s)
+
+    // FolderPlay queues all songs under Folders.
+    dispatch(mut s, .Section(3))
+    dispatch(mut s, .FolderPlay)
+    assert s.queue.len() == s.lib.items[2].children.len()
+    assert s.playing
+}
+
+test "likes, volume, mute, seek and help" {
+    let s = demo_state()
+    // Seek/scrub are ignored when queue is empty.
+    dispatch(mut s, .Seek(10.0))
+    assert !s.seek
+    dispatch(mut s, .Scrub(0.5))
+    assert !s.seek
+
+    // Toggle like on selected song in demo mode.
+    dispatch(mut s, .Section(2))
+    let track = selected(s)
+    let before = s.lib.items[track].liked
+    dispatch(mut s, .Like(0))
+    assert s.lib.items[track].liked != before
+    dispatch(mut s, .Like(0))
+    assert s.lib.items[track].liked == before
+
+    // Volume clamps to [0, 100] and unmutes.
+    dispatch(mut s, .Mute)
+    assert s.muted
+    dispatch(mut s, .Volume(50))
+    assert !s.muted
+    assert s.prefs.volume == 100
+    dispatch(mut s, .Volume(-150))
+    assert s.prefs.volume == 0
+
+    // Help toggle and scroll.
+    dispatch(mut s, .Help)
+    assert s.help
+    dispatch(mut s, .Step(4))
+    assert s.help_top == 4
+    dispatch(mut s, .Escape)
+    assert !s.help
+}
+
+test "password masking and edit" {
+    assert masked("secret") == "••••••"
+    assert password_edit("abc", "•••d") == "abcd"
+    assert password_edit("abcd", "•••") == "abc"
+    assert password_edit("ac", "•b•") == "abc"
+    assert password_edit("abc", "") == ""
+}
+
+test "session snapshot and restore" {
+    let s = demo_state()
+    dispatch(mut s, .Section(0))
+    dispatch(mut s, .Step(1))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Open(false))
+    s.elapsed = 42.5
+    let saved = snapshot(s)
+    let encoded = std.json.encode(saved)
+    let decoded = std.json.decode<Session>(encoded) catch { std.json.Bad { .. } => Session {} }
+
+    let s2 = demo_state()
+    restore(mut s2, decoded)
+    assert s2.prefs.section == 0
+    assert s2.page.id == s.page.id
+    assert current(s2) == current(s)
+    assert s2.elapsed == 42.5
+    assert s2.order.len() == s.order.len()
+
+    let a = Account { url: "https://one.example", user: "alice" }
+    let b = Account { url: "https://two.example", user: "alice" }
+    assert session_file(a) != session_file(b)
+}
+
+test "demo playback advances clock and tracks" {
+    let s = demo_state()
+    dispatch(mut s, .Section(2))
+    dispatch(mut s, .Open(false))
+    let first = current(s)
+    let t = Transport {}
+    provide { std.sys.Host, mpv.Native } {
+        let player = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") }) catch {
+            err => { std.sys.Stdio.eprintln("mpv open failed: $err"); assert false; return }
+        }
+        defer mpv.Player.close(move player)
+        let ok = try {
+            let _ = playback(mut s, mut t, mut player, 1000000000)?
+            let changed = playback(mut s, mut t, mut player, 2000000000)?
+            assert changed
+            assert s.elapsed >= 0.9
+            s.elapsed = s.lib.items[first].seconds.to_f64()
+            let _ = playback(mut s, mut t, mut player, 2500000000)?
+            true
+        } catch { _ => { std.sys.Stdio.eprintln("demo playback failed"); false } }
+        assert ok
+        assert current(s) != first
+    }
+}
