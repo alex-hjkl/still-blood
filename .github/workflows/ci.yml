@@ -31,5 +31,5 @@ jobs:
         run: blood test --timeout 30
       - name: Run release tests
         run: blood test --release --timeout 30
-      - name: Build release binary
-        run: blood build --release -o build/StillBlood
+      - name: Build and sign the app
+        run: ./scripts/build-macos.sh

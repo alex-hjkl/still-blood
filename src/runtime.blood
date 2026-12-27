@@ -1,11 +1,17 @@
 namespace still
 
-fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Fs, ui.WindowHost } {
-    let paths: [str; 3] = [
-        "assets/app-icon/still-blood.png",
-        "../Resources/still-blood.png",
-        "build/StillBlood.app/Contents/Resources/still-blood.png"
-    ]
+/// Icon next to the executable in a macOS bundle. Finder starts apps with `/` as the working directory.
+fn bundle_icon() -> Option<str> needs { std.sys.Env } {
+    let .Some(program) = std.os.argv0_bytes() else { return .None }
+    try {
+        let path = program.to_str()?
+        let end = std.text.rfind(path, "/")?
+        .Some("${path[0..end]}/../Resources/still-blood.png")
+    } catch { std.Malformed { .. } | NotFound { .. } => .None }
+}
+
+fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    let paths: [str; 2] = [bundle_icon() ?? "", "assets/app-icon/still-blood.png"]
     for path in paths {
         let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
         if bytes is .Some(raw) {

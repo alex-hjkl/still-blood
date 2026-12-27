@@ -1,10 +1,14 @@
 # Still Blood
 
+[![CI](https://github.com/alex-hjkl/still-blood/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alex-hjkl/still-blood/actions/workflows/ci.yml)
+
 A native, keyboard-first desktop music player and Navidrome client written in [Blood](https://blood-lang.org/).
 
 Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-rs.github.io/), Still Blood combines a fast local library index, three-column keyboard navigation, [blood-subsonic](https://github.com/alex-hjkl/blood-subsonic) for OpenSubsonic / Navidrome integration, [blood-mpv](https://github.com/alex-hjkl/blood-mpv) for gapless media playback, and Blood's native `ui` framework.
 
-**Primary target:** macOS on Apple Silicon. Platform-specific storage (macOS Keychain via `Security.framework`) is isolated behind a small FFI boundary so Linux and Windows backends can be added cleanly.
+![Still Blood browsing the demo library](docs/screenshot.png)
+
+**Supported platform:** macOS on Apple Silicon. Linux and Windows are untested.
 
 ## Features
 
@@ -18,36 +22,27 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 
 ## Prerequisites
 
-- [Blood](https://blood-lang.org/) `0.0.25`
-- `libmpv` (on macOS: `brew install mpv`)
-- Xcode Command Line Tools on macOS
+- macOS on Apple Silicon with the Xcode Command Line Tools (`xcode-select --install`)
+- [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
+- `libmpv`: `brew install mpv`
 
 The manifest and lockfile pin exact Git revisions of blood-mpv 0.2.0 and blood-subsonic 0.3.0. No sibling checkouts are required.
 
 ## Build and Run
 
 ```sh
-# Check, lint, and run tests
-blood check
-blood lint
-blood test
-
-# Build release binary
-blood build --release -o build/StillBlood
-
-# Or package a signed macOS .app bundle with the StillBlood icon
+git clone https://github.com/alex-hjkl/still-blood.git
+cd still-blood
 ./scripts/build-macos.sh
+
+# Try the demo library: no server needed, no sound
+open build/StillBlood.app --args --demo
+
+# Connect to a Navidrome server
 open build/StillBlood.app
-
-# Run against a Navidrome server
-./build/StillBlood
-
-# Run in offline demo mode (no server or audio output required)
-./build/StillBlood --demo
-
-# Run with null audio output (useful for testing against a server)
-./build/StillBlood --silent
 ```
+
+The script writes the app to `build/StillBlood.app` and the bare executable to `build/StillBlood`. The app is ad hoc signed, not notarized, and loads `libmpv` from Homebrew, so build it on the Mac where you will use it. Pass `--silent` instead of `--demo` to connect to a server without audio output.
 
 On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials, the account’s session and its library cache.
 
@@ -90,7 +85,7 @@ Clicking the now-playing track info in the player bar reveals the playing track 
   - `queue-<hash>.json` — saved queue, shuffle order, playback position, and navigation trail per account
 - **Credentials**: macOS Keychain (`service: "still-blood"`, `account: "credentials"`) via `ui.desktop.CredentialHost`
 - **Diagnostic log**: `~/Library/Logs/StillBlood/still.log` (JSONL with 2 MB rotation via Blood's `pkg/log`; `~/.local/state/still-blood/still.log` on Linux)
-- **Linux fallback**: `~/.config/still-blood/`
+- **Linux (untested)**: `~/.config/still-blood/`
 
 On automatic sign-in, a worker rebuilds the browser from cached metadata while refreshing from Navidrome. Cached results may be stale until the refresh completes. Streaming still requires a server. Tracks with missing or relative paths remain in Songs without hiding valid folders.
 
@@ -107,8 +102,10 @@ StillBlood checks playback progress every 30 seconds and saves changed sessions.
 - [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
 - [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
+- [`src/cache.blood`](src/cache.blood) — Local library metadata cache for remembered connections.
 - [`src/vault.blood`](src/vault.blood) — Secure credential storage via Blood's `ui.desktop.CredentialHost` (macOS Keychain).
 - [`src/still_tests.blood`](src/still_tests.blood) — Unit and `libmpv` integration tests.
+- [`src/bench_tests.blood`](src/bench_tests.blood) — Synthetic large-library benchmarks.
 - [`tests/server.py`](tests/server.py) — Local loopback Subsonic fixture for end-to-end streaming, cover art, and favorite verification.
 
 ## Testing
@@ -128,5 +125,9 @@ To test end-to-end against the local loopback Subsonic server (serves generated 
 ```sh
 python3 tests/server.py
 # In another terminal, connect to http://127.0.0.1:14533 with any username/password:
-./build/still --silent
+./build/StillBlood --silent
 ```
+
+## License
+
+[MIT](LICENSE)
