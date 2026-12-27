@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check, lint, test, and build (macOS)
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.25
+      - name: Install libmpv
+        run: brew install mpv
+      - name: Verify Blood toolchain
+        run: blood --version
+      - name: Check and lint
+        run: blood check && blood lint
+      - name: Run unit and integration tests
+        run: blood test --timeout 30
+      - name: Run release tests
+        run: blood test --release --timeout 30
+      - name: Build release binary
+        run: blood build --release -o build/still

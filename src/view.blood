@@ -65,7 +65,7 @@ fn heart(mut v: ui.View<Msg>, s: State, id: u64, p: Palette) {
 fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
     let symbols: [str; 5] = ["music.mic", "square.stack", "music.note", "folder", "heart"]
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(10.0, 16.0) })
-    v.col("sidebar", ui.Box { w: .Fixed(if compact { 62.0 } else { 183.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
+    v.col("sidebar", ui.Box { w: .Fixed(if compact { 62.0 } else { 196.0 }), h: .Fill, style: bg, gap: 5.0 }) { mut v =>
         for i in 0..5u64 {
             let active = s.prefs.section == i
             let ink = if active { p.blue } else { p.ink }

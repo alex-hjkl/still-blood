@@ -1,9 +1,15 @@
 """Loopback Subsonic fixture. Serves generated silence and logs only endpoint names."""
+import base64
 import io
 import json
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+
+# 1x1 solid blue PNG for cover art verification.
+COVER_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC"
+)
 
 buffer = io.BytesIO()
 with wave.open(buffer, "wb") as audio:
@@ -22,7 +28,11 @@ class Handler(BaseHTTPRequestHandler):
         method = url.path.split("/")[-1]
         print(method, flush=True)
         response = {"status": "ok", "version": "1.16.1"}
-        if method == "stream":
+        if method == "getCoverArt":
+            data = COVER_PNG
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+        elif method == "stream":
             data = buffer.getvalue()
             start = int(self.headers.get("Range", "bytes=0-").split("=")[1].split("-")[0])
             self.send_response(206 if start else 200)
@@ -36,6 +46,7 @@ class Handler(BaseHTTPRequestHandler):
                 offset = int(args["songOffset"][0])
                 songs = [dict(id=str(n), title=f"Test track {n}", artist="Loopback",
                               album="Silence", track=n, duration=30, year=2026,
+                              coverArt="cov-1",
                               path=f"/Music/Loopback/Silence/{n}.wav", suffix="wav",
                               **({"starred": "2026-01-01T00:00:00Z"} if str(n) in liked else {}))
                          for n in range(1, 6)]
