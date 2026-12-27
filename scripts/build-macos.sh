@@ -9,6 +9,13 @@ fi
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 
+# Releases pass the version from their Git tag.
+version="${STILL_BLOOD_VERSION:-0.0.0}"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Version must look like 1.2.3, not $version" >&2
+    exit 1
+fi
+
 mkdir -p build
 blood pkg fetch
 blood build --release -o build/StillBlood
@@ -20,7 +27,7 @@ cp build/StillBlood "$bundle/Contents/MacOS/StillBlood"
 cp assets/app-icon/still-blood.icns "$bundle/Contents/Resources/StillBlood.icns"
 cp assets/app-icon/still-blood.png "$bundle/Contents/Resources/still-blood.png"
 
-cat > "$bundle/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -36,9 +43,9 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>$version</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$version</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleIconFile</key>

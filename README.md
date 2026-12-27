@@ -20,7 +20,19 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 - **Themes & responsive layout**: Dark and light palettes synced with native window chrome, plus compact and expanded sidebar modes.
 - **Demo mode**: Explore the full interface and playback controls offline with a generated 23-artist catalog (`--demo`).
 
-## Prerequisites
+## Install
+
+On an Apple Silicon Mac with [Homebrew](https://brew.sh), install `libmpv`:
+
+```sh
+brew install mpv
+```
+
+Then download the app from [Releases](https://github.com/alex-hjkl/still-blood/releases), unzip it and move `StillBlood.app` to Applications.
+
+The app is not notarized, so macOS blocks the first launch. Open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+## Build Prerequisites
 
 - macOS on Apple Silicon with the Xcode Command Line Tools (`xcode-select --install`)
 - [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
@@ -42,7 +54,7 @@ open build/StillBlood.app --args --demo
 open build/StillBlood.app
 ```
 
-The script writes the app to `build/StillBlood.app` and the bare executable to `build/StillBlood`. The app is ad hoc signed, not notarized, and loads `libmpv` from Homebrew, so build it on the Mac where you will use it. Pass `--silent` instead of `--demo` to connect to a server without audio output.
+The script writes the app to `build/StillBlood.app` and the bare executable to `build/StillBlood`. The app is ad hoc signed, not notarized, and loads `libmpv` from Homebrew. Pass `--silent` instead of `--demo` to connect to a server without audio output.
 
 On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials, the account’s session and its library cache.
 
@@ -127,6 +139,15 @@ To test end-to-end against the local loopback Subsonic server (serves generated 
 python3 tests/server.py
 # In another terminal, connect to http://127.0.0.1:14533 with any username/password:
 ./build/StillBlood --silent
+```
+
+## Releasing
+
+Push a version tag. CI runs every check, builds the app and attaches it to a draft release, which you publish on GitHub after trying the download.
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
 ## License
