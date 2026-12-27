@@ -432,14 +432,13 @@ test "fuzzy search matches subsequences and ranks relevance" {
     assert lib.items[lib.items[SEARCH].children[0]].title == "Aerial Blue"
 }
 
-test "state machine preserves invariants across randomized input sequence" {
+test "state machine preserves invariants across randomized input sequence" (seed: u64) {
     let s = demo_state()
-    let seed = 9991u64
+    let rng = std.rand.seeded(seed)
     let queries: [str; 4] = ["blue", "hr", "fenn", ""]
     for _ in 0..250u64 {
-        seed = seed.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
-        let pick = (seed >> 33) % 18
-        let arg = (seed >> 17) % 5
+        let pick = rng.below(18)
+        let arg = rng.below(5)
         let msg: Msg = match pick {
             0 => .Step(1)
             1 => .Step(-1)
@@ -717,31 +716,32 @@ test "connection commands sign in, send a like and forget the account" {
         let sh = ui.Window.open(320.0, 200.0, "sync", .Dark, .Headless { scale: .Scale1x })
         assert sh.is_open()
         defer sh.close()
-        let jobs = std.sync.Channel.unbounded<Job>()
+        let scans = std.sync.Channel.unbounded<Job>()
         let covers = std.sync.Channel.unbounded<Job>()
         let likes = std.sync.Channel.unbounded<Job>()
         let replies = std.sync.Channel.unbounded<Update>()
+        let queues = Queues { scans, covers, likes, replies }
         let s = State {}
         dispatch(mut s, .Connect)
-        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert synchronize(mut s, mut sh, queues)
         assert s.status.error && !s.connection.loading && s.connection.command == .None
 
         s.connection.login = Account { url: "https://music.example", user: "u", password: "p" }
         s.connection.remember = true
         dispatch(mut s, .Connect)
-        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
-        assert s.connection.loading && jobs.len() == 1
-        let _ = replies.send(.Loaded { lib: demo_library(), cached: false })
-        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert synchronize(mut s, mut sh, queues)
+        assert s.connection.loading && queues.scans.len() == 1
+        let _ = queues.replies.send(.Loaded { lib: demo_library(), cached: false })
+        assert synchronize(mut s, mut sh, queues)
         assert s.connection.connected && !s.connection.loading && vault_load().is_some()
 
         let id = s.lib.items[SONGS].children[0]
         let liked = s.lib.items[id].liked
         dispatch(mut s, .Like(id))
-        let _ = synchronize(mut s, mut sh, jobs, covers, likes, replies)
-        assert likes.len() == 1 && !s.connection.pending.is_empty()
-        let _ = replies.send(.Liked { session: s.connection.session, id: s.lib.items[id].id.clone(), value: !liked, ok: true })
-        let _ = synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        let _ = synchronize(mut s, mut sh, queues)
+        assert queues.likes.len() == 1 && !s.connection.pending.is_empty()
+        let _ = queues.replies.send(.Liked { session: s.connection.session, id: s.lib.items[id].id.clone(), value: !liked, ok: true })
+        let _ = synchronize(mut s, mut sh, queues)
         assert s.lib.items[id].liked != liked && s.connection.pending.is_empty()
 
         let stored = try { save(s)?; true } catch { std.sys.IoError => false }
@@ -749,12 +749,126 @@ test "connection commands sign in, send a like and forget the account" {
         assert read_file(session_file(s.connection.login)).is_some()
         let file = session_file(s.connection.login)
         dispatch(mut s, .Forget)
-        assert synchronize(mut s, mut sh, jobs, covers, likes, replies)
+        assert synchronize(mut s, mut sh, queues)
         assert !s.connection.connected && s.connection.login.password.is_empty()
         assert vault_load() is .None && read_file(file) is .None
-        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+        let _ = std.sync.Channel.into_vec<Job>(move scans)
         let _ = std.sync.Channel.into_vec<Job>(move covers)
         let _ = std.sync.Channel.into_vec<Job>(move likes)
         let _ = std.sync.Channel.into_vec<Update>(move replies)
     }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn browse_without_allocating(mut s: State) -> u64 {
+    let total = 0u64
+    for i in 0..50i64 {
+        adjust(mut s, i)
+        total += selected(s) + current(s) + locate(s.lib.items[SONGS].children, selected(s))
+        if compare(s.lib.items[selected(s)], s.lib.items[current(s)], .Folder) is .Less { total += 1 }
+    }
+    total
+}
+
+test "browsing and redrawing do not allocate" {
+    let s = demo_state()
+    dispatch(mut s, .Section(SONGS))
+    dispatch(mut s, .Open(false))
+    assert browse_without_allocating(mut s) > 0
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..2 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    w.invalidate()
+    let before = std.perf.heap_allocs()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert std.perf.heap_allocs() == before
+}
+
+test "quitting does not wait for a silent server" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, std.Log.Null,
+        http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true }) } {
+        // Accept the scan request and never answer it.
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 4 })?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let api = client(Account { url: "http://127.0.0.1:$port", user: "u", password: "p" })?
+        let s = State {}
+        let left = 0u64
+        let held = Vec.new_linear<std.os.Fd>()
+        let code = with_workers(mut s) { mut _s, queues =>
+            let _ = queues.scans.send(.Scan { api: api.clone(), cache: "", warm: false })
+            held.push_linear(std.sys.Net.accept(listener) catch { std.sys.IoError => return 1u8 })
+            left = std.sys.Clock.now()
+            7u8
+        }
+        let waited = std.sys.Clock.now() - left
+        Vec.drain_with(move held) { move socket => std.sys.Net.close_quiet(move socket) }
+        assert code == 7
+        assert waited < std.time.seconds(1).ns.to_u64()
+    }
+}
+
+test "quitting waits for a pending like only as long as needed" {
+    provide { std.sys.Clock.Test } {
+        let replies = std.sync.Channel.unbounded<Update>()
+        let _ = replies.send(.Progress(1))
+        let _ = replies.send(.Liked { session: 0, id: "a", value: true, ok: true })
+        let _ = replies.send(.Progress(2))
+        settle_like(replies)
+        assert replies.len() == 1
+        let _ = std.sync.Channel.into_vec<Update>(move replies)
+    }
+}
+
+test "screen readers hear every control" {
+    let s = demo_state()
+    play_first(mut s)
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let app = ui.key("root").child("app")
+    let bar = app.child("player").child("transport")
+    assert w.a11y.speak(bar.child("buttons").child("play").child("action")) == "Pause, button"
+    assert w.a11y.speak(bar.child("buttons").child("next").child("action")) == "Next track, button"
+    assert w.a11y.speak(bar.child("progress").child("seek").child("action")) == "Position, button, 0"
+    assert w.a11y.speak(app.child("player").child("gain").child("action")) == "Volume, button, 70"
+    assert w.a11y.speak(app.child("top").child("help").child("action")) == "Keyboard shortcuts, button"
+    assert w.a11y.speak(app.child("main").child("sidebar").index(1)) == "Albums, button"
+}
+
+fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, id: ui.Id, across: f32) {
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(node) = w.a11y.node(id) else { assert false; return }
+    let x = node.bounds.x + node.bounds.w * across
+    let y = node.bounds.y + node.bounds.h * 0.5
+    // Accessibility bounds are relative to the emitted parent.
+    let parent = node.parent
+    while true {
+        let .Some(outer) = w.a11y.node(parent) else { break }
+        x += outer.bounds.x
+        y += outer.bounds.y
+        if outer.parent == parent { break }
+        parent = outer.parent
+    }
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+}
+
+test "clicking buttons and dragging meters send one action" {
+    let s = demo_state()
+    play_first(mut s)
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let player = ui.key("root").child("app").child("player")
+    let transport = player.child("transport")
+    press(mut w, mut s, mut sh, transport.child("buttons").child("play").child("action"), 0.5)
+    assert !s.play.playing
+    press(mut w, mut s, mut sh, player.child("gain").child("action"), 0.25)
+    assert s.prefs.volume == 25
+    press(mut w, mut s, mut sh, transport.child("progress").child("seek").child("action"), 0.5)
+    let half = s.lib.items[current(s)].seconds.to_f64() / 2.0
+    assert std.f64.abs(s.play.elapsed - half) < 1.0
+    let liked = s.lib.items[current(s)].liked
+    press(mut w, mut s, mut sh, player.child("heartSlot").child("like").child("action"), 0.5)
+    assert s.lib.items[current(s)].liked != liked
 }

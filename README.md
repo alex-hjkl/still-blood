@@ -98,7 +98,7 @@ StillBlood checks playback progress every 30 seconds and saves changed sessions.
 - [`src/state.blood`](src/state.blood) — Pure application state, selection/scroll window math, queue/shuffle management, and track liking.
 - [`src/input.blood`](src/input.blood) — Keyboard shortcut bindings and message reducer (`on`).
 - [`src/view.blood`](src/view.blood) & [`src/shell.blood`](src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
-- [`src/server.blood`](src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Late cover and favorite responses are scoped to their login session.
+- [`src/server.blood`](src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Late cover and favorite responses are scoped to their login session. Quitting waits up to two seconds for a pending favorite and cancels everything else.
 - [`src/runtime.blood`](src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
 - [`src/audio.blood`](src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.

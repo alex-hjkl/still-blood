@@ -55,12 +55,23 @@ fn icon(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, size: f32) {
     v.system_symbol(key, symbol, size + 6.0, size, 1, .Color { color: c })
 }
 
-fn control(mut v: ui.View<Msg>, key: str, symbol: str, c: ui.Color, move msg: Msg) {
-    let style = v.style(ui.Style { radius: 7.0, hover_bg: .Some(c.with_alpha(0.12)) })
-    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style }) { mut v =>
-        icon(mut v, "icon", symbol, c, 15.0)
+fn control(mut v: ui.View<Msg>, key: str, name: str, symbol: str, c: ui.Color, move msg: Msg) {
+    icon_button(mut v, key, name, symbol, c, 32.0, 15.0, move msg)
+}
+
+/// The button carries the spoken name. Screen readers skip the symbol drawn over it.
+fn icon_button(mut v: ui.View<Msg>, key: str, name: str, symbol: str, c: ui.Color, side: f32, size: f32, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
+        let style = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(),
+            radius: 7.0, hover_bg: .Some(c.with_alpha(0.12))
+        })
+        v.button_box("action", name, .Fill, .Fill, style, move msg)
+        v.row("symbol", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            icon(mut v, "icon", symbol, c, size)
+        }
     }
-    v.on_click(move msg)
 }
 
 fn time_text(seconds: u64) -> str {
@@ -80,11 +91,8 @@ fn symbol(kind: Kind) -> str {
 fn heart(mut v: ui.View<Msg>, s: State, id: u64, p: Palette) {
     let yes = s.lib.items[id].liked
     let busy = !s.connection.pending.is_empty() && s.connection.pending == s.lib.items[id].id
-    let style = v.style(ui.Style { radius: 7.0, hover_bg: .Some((if yes { p.pink } else { p.muted }).with_alpha(0.12)) })
-    v.row("like", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
-        icon(mut v, "icon", if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }, if yes { p.pink } else { p.muted }, 14.0)
-    }
-    v.on_click(.Like(id))
+    let symbol = if busy { "ellipsis" } else if yes { "heart.fill" } else { "heart" }
+    icon_button(mut v, "like", if yes { "Unlike" } else { "Like" }, symbol, if yes { p.pink } else { p.muted }, 28.0, 14.0, .Like(id))
 }
 
 fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
@@ -100,6 +108,7 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette, compact: bool) {
                 if !compact {
                     v.text_box("name", SECTIONS[i], .Fill, .Hug, font_face(mut v, ink, 13.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
                     v.text_box("hint", "⌘${i + 1}", .Fixed(24.0), .Hug, font_right(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
+                    v.decorative()
                 }
             }
             v.on_click(.Section(i))
@@ -169,7 +178,7 @@ fn column(mut v: ui.View<Msg>, s: State, p: Palette, page: Page, side: i64) {
         v.row("title", ui.Box { h: .Fixed(38.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             v.text_box("name", s.lib.items[page.id].title, .Fill, .Hug, font(mut v, if side == 0 { p.ink } else { p.muted }, 13.5, true))
             if side == 0 && s.lib.items[page.id].kind == .Folder {
-                control(mut v, "play", "play.fill", p.accent, .FolderPlay)
+                control(mut v, "play", "Play folder", "play.fill", p.accent, .FolderPlay)
             }
             num_label(mut v, "size", if side == 0 && count > 0 { "${page.pos + 1} / $count" } else { "$count" }, p.muted, 11.5)
         }

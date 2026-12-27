@@ -22,6 +22,63 @@ enum Update {
     Progress(u64)
 }
 
+/// Borrowed channel ends. `with_workers` owns the channels.
+@derive(Copy)
+struct Queues {
+    scans: view std.sync.Channel<Job>
+    covers: view std.sync.Channel<Job>
+    likes: view std.sync.Channel<Job>
+    replies: view std.sync.Channel<Update>
+}
+
+/// Run `body` beside the background workers. Leaving it cancels scans and artwork at once,
+/// even while a server is not answering. A like already sent gets a short grace period.
+@inline
+fn with_workers(mut s: State, body: |mut State, Queues| -> u8) -> u8
+    needs { http.Client, std.sys.Random, std.sys.Clock, std.sys.Fs, std.tasks.Tasks, std.Log } {
+    let scans = std.sync.Channel.unbounded<Job>()
+    let covers = std.sync.Channel.unbounded<Job>()
+    let likes = std.sync.Channel.unbounded<Job>()
+    let replies = std.sync.Channel.unbounded<Update>()
+    let code = scope {
+        let scan_task = fork { worker(scans, replies) }
+        let cover_task = fork { worker(covers, replies) }
+        let like_task = fork { worker(likes, replies) }
+        let queues = Queues { scans, covers, likes, replies }
+        let result = body(mut s, queues)
+        if s.connection.command == .Like { send_like(mut s, queues) }
+        if !s.connection.pending.is_empty() { settle_like(replies) }
+        std.tasks.Task.cancel(move scan_task)
+        std.tasks.Task.cancel(move cover_task)
+        std.tasks.Task.cancel(move like_task)
+        result
+    }
+    let _ = std.sync.Channel.into_vec<Job>(move scans)
+    let _ = std.sync.Channel.into_vec<Job>(move covers)
+    let _ = std.sync.Channel.into_vec<Job>(move likes)
+    let _ = std.sync.Channel.into_vec<Update>(move replies)
+    code
+}
+
+fn send_like(mut s: State, queues: Queues) {
+    s.connection.command = .None
+    let id = s.connection.pending.clone()
+    let row = s.lib.ids.lookup("t:$id") ?? 0
+    if s.connection.api is .Some(api) {
+        let _ = queues.likes.send(.Like { session: s.connection.session, api: api.clone(), id: move id, value: !s.lib.items[row].liked })
+    }
+}
+
+fn settle_like(replies: std.sync.Channel<Update>) needs { std.sys.Clock } {
+    let deadline = std.sys.Clock.now() + LIKE_GRACE
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= deadline { return }
+        let .Ok { value } = replies.recv_timeout(deadline - now) else { return }
+        if value is .Liked { .. } { return }
+    }
+}
+
 fn scan(client: subsonic.Client, cache: str, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
     needs { http.Client, std.sys.Random, std.sys.Fs, std.Log } fails { subsonic.Error } {
     let lib = library()

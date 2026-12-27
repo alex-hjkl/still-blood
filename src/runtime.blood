@@ -4,9 +4,8 @@ namespace still
 fn bundle_icon() -> Option<str> needs { std.sys.Env } {
     let .Some(program) = std.os.argv0_bytes() else { return .None }
     try {
-        let path = program.to_str()?
-        let end = std.text.rfind(path, "/")?
-        .Some("${path[0..end]}/../Resources/still-blood.png")
+        let directory = std.path.parent(program.to_str()?)?
+        .Some("$directory/../Resources/still-blood.png")
     } catch { std.Malformed { .. } | NotFound { .. } => .None }
 }
 
@@ -28,7 +27,7 @@ fn load_brand(mut sh: ui.Window) -> ui.ImageId needs { std.sys.Env, std.sys.Fs, 
     ui.ImageId.none()
 }
 
-fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, covers: std.sync.Channel<Job>, likes: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> bool
+fn synchronize(mut s: State, mut sh: ui.Window, queues: Queues) -> bool
     needs { ui.desktop.CredentialHost, std.sys.Fs, std.sys.Env, ui.WindowHost, std.sys.Clock } {
     let changed = false
     let command = std.mem.replace(mut s.connection.command, .None)
@@ -68,22 +67,16 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, cov
             }
         }
         let cache = if s.connection.remember { cache_path(s.connection.login) } else { "" }
-        let _ = jobs.send(.Scan { api: api.clone(), cache: move cache, warm: s.connection.warm })
+        let _ = queues.scans.send(.Scan { api: api.clone(), cache: move cache, warm: s.connection.warm })
         s.connection.warm = false
         s.connection.api = .Some(move api)
         s.connection.loading = true
         s.status = info("Connecting…")
         changed = true
     }
-    if command == .Like {
-        let id = s.connection.pending.clone()
-        let row = s.lib.ids.lookup("t:$id") ?? 0
-        if s.connection.api is .Some(api) {
-            let _ = likes.send(.Like { session: s.connection.session, api: api.clone(), id: move id, value: !s.lib.items[row].liked })
-        }
-    }
-    if receive_updates(mut s, mut sh, replies) { changed = true }
-    request_cover(mut s, covers)
+    if command == .Like { send_like(mut s, queues) }
+    if receive_updates(mut s, mut sh, queues.replies) { changed = true }
+    request_cover(mut s, queues.covers)
     changed
 }
 
@@ -107,7 +100,7 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                 }
                 if img.is_none() {
                     if s.art.retry.len() >= 32 { s.art.retry.clear() }
-                    let _ = s.art.retry.insert(move id, std.sys.Clock.now() + 30000000000)
+                    let _ = s.art.retry.insert(move id, std.sys.Clock.now() + COVER_RETRY)
                 } else {
                     let _ = s.art.retry.remove(id)
                     let _ = s.art.covers.insert(move id, img)
@@ -190,7 +183,7 @@ fn request_cover(mut s: State, covers: std.sync.Channel<Job>) needs { std.sys.Cl
             if key.is_empty() || s.art.covers.contains(key) { continue }
             if s.art.retry.lookup(key) is .Some(until) && now < until { continue }
             if key != s.art.candidate { s.art.candidate = key.clone(); s.art.since = now }
-            if now - s.art.since >= 150000000 {
+            if now - s.art.since >= COVER_DELAY {
                 s.art.fetching = key.clone()
                 if s.connection.api is .Some(api) { let _ = covers.send(.Cover(api.clone(), s.connection.session, key.clone())) }
             }
@@ -227,7 +220,7 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
         if t.mode != .Empty { player.stop()? }
         t = Transport {}
     }
-    let tick = now - t.last >= 200000000
+    let tick = now - t.last >= PROGRESS_TICK
     if s.demo {
         if s.play.playing && tick && s.play.command != .Load { s.play.elapsed += (now - t.last).to_f64() / 1000000000.0 }
         if s.play.command == .Load || tick || !s.play.playing { t.last = now }

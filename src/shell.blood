@@ -28,10 +28,10 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
             v.row("buttons", ui.Box { align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
                 let nav_ink = if id != 0 { p.ink } else { p.muted.with_alpha(0.45) }
                 if wide { v.rect("qPad", ui.Box { w: .Fixed(56.0), h: .Fixed(1.0) }) }
-                control(mut v, "shuffle", "shuffle", if s.prefs.shuffle { p.accent } else { p.muted }, .Shuffle)
-                control(mut v, "prev", "backward.end.fill", nav_ink, .Skip(-1))
-                control(mut v, "play", if s.play.playing { "pause.fill" } else { "play.fill" }, p.accent, .Play)
-                control(mut v, "next", "forward.end.fill", nav_ink, .Skip(1))
+                control(mut v, "shuffle", if s.prefs.shuffle { "Turn shuffle off" } else { "Turn shuffle on" }, "shuffle", if s.prefs.shuffle { p.accent } else { p.muted }, .Shuffle)
+                control(mut v, "prev", "Previous track", "backward.end.fill", nav_ink, .Skip(-1))
+                control(mut v, "play", if s.play.playing { "Pause" } else { "Play" }, if s.play.playing { "pause.fill" } else { "play.fill" }, p.accent, .Play)
+                control(mut v, "next", "Next track", "forward.end.fill", nav_ink, .Skip(1))
                 if wide {
                     v.text_box("queue", if id == 0 { "– / –" } else { "${s.play.cursor+1} / ${s.play.order.len()}" }, .Fixed(56.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
                 }
@@ -45,7 +45,7 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
                 v.text_box("right", time_text(duration), .Fixed(36.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
             }
         }
-        control(mut v, "mute", if s.play.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, if s.play.muted { p.pink } else { p.muted }, .Mute)
+        control(mut v, "mute", if s.play.muted { "Unmute" } else { "Mute" }, if s.play.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, if s.play.muted { p.pink } else { p.muted }, .Mute)
         if wide { meter(mut v, "gain", 88.0, if s.play.muted { 0.0 } else { s.prefs.volume.to_f32() / 100.0 }, p, true) }
         v.text_box("volume", "${s.prefs.volume}%", .Fixed(39.0), .Hug, font_right(mut v, if s.play.muted { p.muted } else { p.ink }, 11.5, ui.FACE_TABULAR_MONO))
     }
@@ -65,19 +65,19 @@ fn breadcrumb(s: State) -> str {
 fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 86.0, right: 16.0, top: 0.0, bottom: 0.0 } })
     v.row("top", ui.Box { h: .Fixed(60.0), gap: 10.0, align: .Center, style: bg }) { mut v =>
-        control(mut v, "compact", "sidebar.left", if s.prefs.compact { p.muted } else { p.ink }, .Compact)
+        control(mut v, "compact", if s.prefs.compact { "Expand sidebar" } else { "Compact sidebar" }, "sidebar.left", if s.prefs.compact { p.muted } else { p.ink }, .Compact)
         v.row("brand", ui.Box { align: .Center, gap: 0.0 }) { mut v =>
             v.text("still", "Still", font(mut v, p.ink, 16.0, true))
             v.text("blood", "Blood", font(mut v, p.accent, 16.0, true))
         }
         let back_color = if s.nav.parents.is_empty() { p.muted.with_alpha(0.35) } else { p.ink }
-        control(mut v, "back", "chevron.left", back_color, .Back)
+        control(mut v, "back", "Back", "chevron.left", back_color, .Back)
         if s.prefs.width > 760.0 {
             v.text_box("where", breadcrumb(s), .Fill, .Hug, font(mut v, p.muted, 12.5, false))
         } else {
             v.space()
         }
-        control(mut v, "focus", "magnifyingglass", if s.nav.editing { p.accent } else { p.muted }, .Find)
+        control(mut v, "focus", "Search library", "magnifyingglass", if s.nav.editing { p.accent } else { p.muted }, .Find)
         let field = v.style(ui.Style {
             bg: .Some(p.base), color: .Some(p.ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR), radius: 8.0,
             border: .Some(if s.nav.editing { p.accent } else { p.line }), border_w: 1.0,
@@ -93,11 +93,11 @@ fn header(mut v: ui.View<Msg>, s: State, p: Palette) {
             }
         }
         v.row("clearSlot", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center }) { mut v =>
-            if !s.nav.query.is_empty() { control(mut v, "clear", "xmark.circle", p.muted, .ClearQuery) }
+            if !s.nav.query.is_empty() { control(mut v, "clear", "Clear search", "xmark.circle", p.muted, .ClearQuery) }
         }
-        if !s.demo { control(mut v, "refresh", "arrow.clockwise", if s.connection.loading { p.accent } else { p.muted }, .Refresh) }
-        control(mut v, "theme", if s.prefs.light { "moon" } else { "sun.max" }, p.muted, .Theme)
-        control(mut v, "help", "questionmark.circle", if s.nav.help { p.accent } else { p.muted }, .Help)
+        if !s.demo { control(mut v, "refresh", "Refresh library", "arrow.clockwise", if s.connection.loading { p.accent } else { p.muted }, .Refresh) }
+        control(mut v, "theme", if s.prefs.light { "Use dark theme" } else { "Use light theme" }, if s.prefs.light { "moon" } else { "sun.max" }, p.muted, .Theme)
+        control(mut v, "help", "Keyboard shortcuts", "questionmark.circle", if s.nav.help { p.accent } else { p.muted }, .Help)
     }
 }
 
@@ -158,6 +158,7 @@ fn login(mut v: ui.View<Msg>, s: State, p: Palette) {
             label(mut v, "text", "Remember connection in Keychain", p.ink, 12.5)
         }
         v.on_click(.Remember)
+        v.describe_switch(s.connection.remember)
         let btn_bg = if s.connection.loading { p.accent.with_alpha(0.65) } else { p.accent }
         let submit = v.style(ui.Style { bg: .Some(btn_bg), radius: 8.0, hover_bg: if s.connection.loading { .None } else { .Some(p.accent.with_alpha(0.85)) } })
         v.row("submit", ui.Box { h: .Fixed(38.0), align: .Center, justify: .Center, style: submit }) { mut v =>
@@ -209,6 +210,7 @@ fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
             }
         }
         v.col("help", ui.Box { w: .Fixed(card_w), gap: 6.0, style: card }) { mut v =>
+            v.describe_dialog()
             v.on_input() { move ev =>
                 match ev.kind {
                     .Down { .. } | .Up { .. } => ui.Reply.Take
@@ -219,7 +221,7 @@ fn help(mut v: ui.View<Msg>, s: State, p: Palette) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Keyboard shortcuts", font(mut v, p.ink, 17.0, true))
                 v.space()
-                control(mut v, "close", "xmark", p.muted, .Help)
+                control(mut v, "close", "Close", "xmark", p.muted, .Help)
             }
             let div = v.style(ui.Style { bg: .Some(p.line) })
             v.rect("sep", ui.Box { h: .Fixed(1.0), style: div })
@@ -241,7 +243,7 @@ fn status_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
     v.row("status", ui.Box { h: .Fixed(STATUS_HEIGHT), align: .Center, gap: 10.0, style }) { mut v =>
         icon(mut v, "icon", if s.status.error { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, ink, 13.0)
         v.text_box("text", s.status.text, .Fill, .Hug, font(mut v, ink, 13.0, false))
-        if s.status.error { control(mut v, "dismiss", "xmark", ink, .ClearStatus) }
+        if s.status.error { control(mut v, "dismiss", "Dismiss", "xmark", ink, .ClearStatus) }
     }
 }
 
@@ -282,11 +284,22 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 fn meter(mut v: ui.View<Msg>, key: str, width: f32, fraction: f32, p: Palette, volume: bool) {
     let track = v.style(ui.Style { bg: .Some(p.base), border: .Some(p.line), border_w: 1.0, radius: 3.5, clip_children: true })
     let fill = v.style(ui.Style { bg: .Some(p.accent), radius: 3.0 })
-    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(18.0), align: .Center }) { mut v =>
-        v.row("track", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
-            v.rect("level", ui.Box { w: .Fixed(width * std.num.clamp(fraction, 0.0, 1.0)), h: .Fill, style: fill })
+    let filled = std.num.clamp(fraction, 0.0, 1.0)
+    let action = v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+    v.stack(key, ui.Box { w: .Fixed(width), h: .Fixed(18.0) }) { mut v =>
+        v.button_box("action", if volume { "Volume" } else { "Position" }, .Fill, .Fill, action, if volume { .Volume(5) } else { .Seek(10.0) })
+        v.describe_u64(0u8, (filled * 100.0).to_u64())
+        meter_drag(mut v, volume)
+        v.row("visual", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.row("track", ui.Box { h: .Fixed(6.0), style: track }) { mut v =>
+                v.rect("level", ui.Box { w: .Fixed(width * filled), h: .Fill, style: fill })
+            }
         }
     }
+}
+
+fn meter_drag(mut v: ui.View<Msg>, volume: bool) {
     v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
         if volume {
             if ev.kind is .Cancel { return .None }

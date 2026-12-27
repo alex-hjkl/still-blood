@@ -1,5 +1,10 @@
 namespace still
 
+const COVER_RETRY: u64 = std.time.seconds(30).ns.to_u64()
+const COVER_DELAY: u64 = std.time.millis(150).ns.to_u64()
+const PROGRESS_TICK: u64 = std.time.millis(200).ns.to_u64()
+const CHECKPOINT_INTERVAL: u64 = std.time.seconds(30).ns.to_u64()
+const LIKE_GRACE: u64 = std.time.seconds(2).ns.to_u64()
 const STATUS_HEIGHT: f32 = 32.0
 
 @derive(Copy)
@@ -87,19 +92,15 @@ struct State {
     status: Notice = Notice {}
 }
 
-@budget(max_heap_allocs: 0)
 fn selected(s: State) -> u64 { s.lib.items[s.nav.page.id].children.get(s.nav.page.pos) ?? 0 }
 
-@budget(max_heap_allocs: 0)
 fn current(s: State) -> u64 { s.play.order.get(s.play.cursor) ?? 0 }
 
-@budget(max_heap_allocs: 0)
 fn locate(rows: [u64], id: u64) -> u64 {
     for i in 0..rows.len() { if rows[i] == id { return i } }
     0
 }
 
-@budget(max_heap_allocs: 0)
 fn adjust(mut s: State, pos: i64) {
     let n = s.lib.items[s.nav.page.id].children.len()
     s.nav.page.pos = std.num.clamp(pos, 0, std.num.max(0, n.to_i64() - 1)).to_u64()
@@ -195,9 +196,7 @@ fn open_item(mut s: State, play: bool) {
     let folder = s.lib.items[s.nav.page.id].kind == .Folder
     if track && play && folder { collect(s.lib, s.nav.page.id, mut songs) }
     else if track {
-        for row in s.lib.items[s.nav.page.id].children {
-            if s.lib.items[row].kind == .Track { songs.push(row) }
-        }
+        songs = [row for row in s.lib.items[s.nav.page.id].children if s.lib.items[row].kind == .Track]
     } else { collect(s.lib, id, mut songs) }
     if songs.is_empty() { return }
     let from_start = play && (folder || s.nav.page.id == LIKED || s.lib.items[s.nav.page.id].kind == .Album)

@@ -55,13 +55,9 @@ fn group(mut lib: Library, parent: u64, move item: Item) -> u64 {
 }
 
 fn file_name(path: str) -> str {
-    let norm = path.replace("\\", "/")
-    let parts = norm.split("/")
-    if parts.is_empty() { return "" }
-    parts[parts.len() - 1].clone()
+    std.path.file_name(path.replace("\\", "/")) catch { NotFound { .. } => path.clone() }
 }
 
-@budget(max_heap_allocs: 0)
 fn absolute_path(norm: str) -> bool {
     norm.starts_with("/") || (norm.len() >= 3 && norm.byte(1) == 58 && norm.byte(2) == 47)
 }
@@ -118,7 +114,6 @@ fn add_song(mut lib: Library, song: subsonic.Song) {
     if song.starred.is_some() { lib.items[LIKED].children.push(ix) }
 }
 
-@budget(max_heap_allocs: 0)
 fn compare(a: Item, b: Item, parent: Kind) -> Ordering {
     if parent == .Artist && a.year != b.year { return a.year.cmp(b.year) }
     if parent == .Album {

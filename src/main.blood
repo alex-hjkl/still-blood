@@ -24,31 +24,10 @@ fn run_app() -> u8
     let demo = std.sys.Env.arg(0) == .Some("--demo")
     let s = State { demo, connection: Connection { connected: demo }, play: Playback { rng: std.rand.seeded(std.sys.Clock.now()) } }
     initialize(mut s)
-    let requests = std.sync.Channel.unbounded<Job>()
-    let covers = std.sync.Channel.unbounded<Job>()
-    let likes = std.sync.Channel.unbounded<Job>()
-    let replies = std.sync.Channel.unbounded<Update>()
-    let code = scope {
-        let task = fork { worker(requests, replies) }
-        let art_task = fork { worker(covers, replies) }
-        let like_task = fork { worker(likes, replies) }
-        let result = window(mut s, requests, covers, likes, replies)
-        let _ = covers.send(.Stop)
-        let _ = likes.send(.Stop)
-        let _ = requests.send(.Stop)
-        let _ = std.tasks.Task.join(move task)
-        let _ = std.tasks.Task.join(move art_task)
-        let _ = std.tasks.Task.join(move like_task)
-        result
-    }
-    let _ = std.sync.Channel.into_vec<Job>(move requests)
-    let _ = std.sync.Channel.into_vec<Job>(move covers)
-    let _ = std.sync.Channel.into_vec<Job>(move likes)
-    let _ = std.sync.Channel.into_vec<Update>(move replies)
-    code
+    with_workers(mut s) { mut s, queues => window(mut s, queues) }
 }
 
-fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channel<Job>, likes: std.sync.Channel<Job>, replies: std.sync.Channel<Update>) -> u8
+fn window(mut s: State, queues: Queues) -> u8
     needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, ui.desktop.CredentialHost, std.Log } {
     let sh = ui.Window.open(s.prefs.width, s.prefs.height, "StillBlood", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
@@ -76,7 +55,7 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channe
     let mark = Checkpoint { last: std.sys.Clock.now() }
     let light = false
     loop {
-        if synchronize(mut s, mut sh, requests, covers, likes, replies) { w.invalidate() }
+        if synchronize(mut s, mut sh, queues) { w.invalidate() }
         let changed = try { playback(mut s, mut transport, mut player, std.sys.Clock.now())? } catch {
             _ => {
                 s.play.playing = false
