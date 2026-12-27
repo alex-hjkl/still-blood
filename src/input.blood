@@ -3,7 +3,7 @@ namespace still
 enum Msg {
     Step(i64), Edge(bool), G, Back, Open(bool), Section(u64), Pick(Page), Wheel(f32),
     Find, Query(str), Done, Focus(bool), Escape, Help, Compact, Theme, Quit, Refresh,
-    Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), ScrubPreview(Option<f64>), Scrub(f64), Gain(i64),
+    Reveal, FolderPlay, Play, Skip(i64), Shuffle, Like(u64), Volume(i64), Mute, Seek(f64), ScrubPreview(Option<f64>), Scrub(f64), Gain(i64), ClearStatus,
     Url(str), User(str), Password(str), Remember, Connect, Forget
 }
 
@@ -123,8 +123,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Escape => {
             if s.help { s.help = false }
             else if !s.query.is_empty() { update_query(mut s, "") }
-            else { s.status = ""; back(mut s) }
+            else { s.status = ""; s.status_error = false; back(mut s) }
         }
+        .ClearStatus => { s.status = ""; s.status_error = false }
         .Help => { s.help = !s.help; s.help_top = 0 }
         .Compact => s.prefs.compact = !s.prefs.compact
         .Theme => s.prefs.light = !s.prefs.light

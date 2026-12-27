@@ -15,7 +15,10 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
         }
         let prefs = s.prefs
         s = State { prefs }
-        if !cleared || !removed { s.status = "Could not remove all saved data." }
+        if !cleared || !removed {
+            s.status = "Could not remove all saved data."
+            s.status_error = true
+        }
         return true
     }
     if s.connect {
@@ -24,11 +27,13 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
         s.login.user = s.login.user.trim()
         if s.login.url.is_empty() || s.login.user.is_empty() || s.login.password.is_empty() {
             s.status = "Enter the server URL, username and password."
+            s.status_error = true
             return true
         }
         let _ = jobs.send(.Scan(s.login.clone()))
         s.loading = true
         s.status = "Connecting…"
+        s.status_error = false
         changed = true
     }
     if !s.like.is_empty() {
@@ -53,15 +58,23 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
                 }
                 let _ = s.covers.insert(move id, img)
             }
-            .Progress(n) => s.status = "Indexing $n songs…"
-            .Failed => { s.loading = false; s.status = "Connection failed. Check URL, credentials and network." }
+            .Progress(n) => { s.status = "Indexing $n songs…"; s.status_error = false }
+            .Failed => {
+                s.loading = false
+                s.status = "Connection failed. Check URL, credentials and network."
+                s.status_error = true
+            }
             .Liked { id, value, ok } => {
                 if !s.connected { continue }
                 s.pending = ""
                 if ok {
                     if s.lib.ids.lookup("t:$id") is .Some(row) { set_like(mut s, row, value) }
                     s.status = ""
-                } else { s.status = "Could not save like. Press f to retry." }
+                    s.status_error = false
+                } else {
+                    s.status = "Could not save like. Press f to retry."
+                    s.status_error = true
+                }
             }
             .Loaded(lib) => {
                 let saved = if s.connected { snapshot(s) }
@@ -69,8 +82,10 @@ fn synchronize(mut s: State, mut sh: ui.Window, jobs: std.sync.Channel<Job>, rep
                         std.json.decode<Session>(raw) catch { std.json.Bad => Session { section: s.prefs.section } }
                     } else { Session { section: s.prefs.section } }
                 s.status = ""
+                s.status_error = false
                 if !s.connected && s.remember && !vault_save(std.json.encode(s.login)) {
                     s.status = "Could not save login to Keychain."
+                    s.status_error = true
                 }
                 s.lib = move lib
                 restore(mut s, saved)
@@ -146,6 +161,7 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
     let event = audio_poll(mut t.deck, mut player)?
     if event == 3 {
         s.status = "Playback failed. Press Space to retry."
+        s.status_error = true
         s.playing = false
         t.loaded = false
         return true

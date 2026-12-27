@@ -47,6 +47,7 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, replies: std.sync.Chann
                 s.playing = false
                 s.reload = false
                 s.status = "Playback failed. Press Space to retry."
+                s.status_error = true
                 player.stop() catch { stop_err => std.sys.Stdio.eprintln("Could not stop libmpv: $stop_err") }
                 transport = Transport {}
                 true

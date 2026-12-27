@@ -29,6 +29,7 @@ struct State {
     connect: bool = false
     forget: bool = false
     status: str = ""
+    status_error: bool = false
     page: Page = Page {}
     parents: Vec<Page> = []
     query: str = ""
