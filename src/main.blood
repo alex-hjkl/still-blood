@@ -75,7 +75,6 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channe
     let transport = Transport {}
     let mark = Checkpoint { last: std.sys.Clock.now() }
     let light = false
-    s.nav.rows = std.num.max(1.0, (s.prefs.height - 198.0) / 36.0).to_u64()
     loop {
         if synchronize(mut s, mut sh, requests, covers, likes, replies) { w.invalidate() }
         let changed = try { playback(mut s, mut transport, mut player, std.sys.Clock.now())? } catch {
@@ -101,6 +100,7 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channe
             light = s.prefs.light
             let _ = sh.set_theme(if light { .Light } else { .Dark })
         }
+        if fit(mut s) { w.invalidate() }
         let kind = w.step_host_with(s, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
         let slice = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 64)
@@ -111,8 +111,6 @@ fn window(mut s: State, requests: std.sync.Channel<Job>, covers: std.sync.Channe
             if width != s.prefs.width || height != s.prefs.height { w.invalidate() }
             s.prefs.width = width
             s.prefs.height = height
-            s.nav.rows = std.num.max(1.0, (height - 198.0) / 36.0).to_u64()
-            adjust(mut s, s.nav.page.pos.to_i64())
         }
     }
     save(s) catch {

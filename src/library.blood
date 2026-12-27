@@ -33,7 +33,7 @@ struct Item {
 struct Library {
     items: Vec<Item> = []
     ids: Map<str, u64> = Map.new<str, u64>()
-    titles: Vec<Vec<str>> = []
+    lines: Vec<Vec<str>> = []
     real_paths: bool = false
 }
 
@@ -139,11 +139,16 @@ fn finish(mut lib: Library) {
         rows.sort_by(|x: u64, y: u64| -> Ordering { compare(lib.items[x], lib.items[y], lib.items[i].kind, is_folders) })
         lib.items[i].children = move rows
     }
-    lib.titles.clear()
+    lib.lines.clear()
     for section in ARTISTS..(SONGS + 1) {
-        let titles = Vec.with_capacity<str>(lib.items[section].children.len())
-        for id in lib.items[section].children { titles.push(lib.items[id].title.clone()) }
-        lib.titles.push(move titles)
+        let lines = Vec.with_capacity<str>(lib.items[section].children.len())
+        for id in lib.items[section].children {
+            // Artist names let "artist song" queries match. Artist rows leave the field empty.
+            let line = lib.items[id].title.clone()
+            if !lib.items[id].artist.is_empty() { line.push(" "); line.push(lib.items[id].artist) }
+            lines.push(move line)
+        }
+        lib.lines.push(move lines)
     }
 }
 
@@ -155,7 +160,7 @@ fn search(mut lib: Library, query: str) {
         for section in ARTISTS..(SONGS + 1) {
             let ids = lib.items[section].children.view_of()
             if ids.is_empty() { continue }
-            let hits = matcher.rank_lines(trimmed, lib.titles[section].view_of(), ids.len(), .Fuzzy)
+            let hits = matcher.rank_lines(trimmed, lib.lines[section].view_of(), ids.len(), .Fuzzy)
             for hit in hits { rows.push(ids[hit.index]) }
         }
     }

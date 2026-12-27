@@ -1,5 +1,7 @@
 namespace still
 
+const STATUS_HEIGHT: f32 = 32.0
+
 @derive(Copy)
 struct Page { id: u64 = 0, pos: u64 = 0, top: u64 = 0 }
 
@@ -101,6 +103,16 @@ fn adjust(mut s: State, pos: i64) {
     if s.nav.page.pos >= s.nav.page.top + s.nav.rows { s.nav.page.top = s.nav.page.pos + 1 - s.nav.rows }
 }
 
+/// Match the visible row count to the window. The status bar takes space from the list.
+fn fit(mut s: State) -> bool {
+    let bar: f32 = if s.status.is_empty() { 0.0 } else { STATUS_HEIGHT }
+    let rows = std.num.max(1.0, (s.prefs.height - 198.0 - bar) / 36.0).to_u64()
+    if rows == s.nav.rows { return false }
+    s.nav.rows = rows
+    adjust(mut s, s.nav.page.pos.to_i64())
+    true
+}
+
 fn section(mut s: State, i: u64) {
     s.prefs.section = i
     s.nav.parents.clear()
@@ -137,6 +149,17 @@ fn reorder(mut s: State, id: u64) {
         s.play.rng.shuffle(mut s.play.order.items.slice_mut(1, n))
     }
     s.play.prepare = true
+}
+
+/// Some servers omit durations. Seeking stays possible, only without an upper bound.
+fn clamp_position(s: State, id: u64, seconds: f64) -> f64 {
+    let duration = s.lib.items[id].seconds.to_f64()
+    if duration > 0.0 { std.num.clamp(seconds, 0.0, duration) } else { std.num.max(0.0, seconds) }
+}
+
+fn seek(mut s: State, seconds: f64) {
+    s.play.elapsed = clamp_position(s, current(s), seconds)
+    if s.play.command != .Load { s.play.command = .Seek }
 }
 
 fn start(mut s: State) {
@@ -183,16 +206,22 @@ fn set_like(mut s: State, id: u64, yes: bool) {
     }
 }
 
+fn wait_for_refresh(mut s: State) {
+    s.status = "Library is refreshing. Try again when it finishes."
+    s.status_error = true
+}
+
 fn toggle_like(mut s: State, id: u64) {
-    if id == 0 || s.lib.items[id].kind != .Track || !s.connection.pending.is_empty() || s.connection.loading { return }
+    if id == 0 || s.lib.items[id].kind != .Track || !s.connection.pending.is_empty() { return }
     if s.demo { set_like(mut s, id, !s.lib.items[id].liked); return }
+    if s.connection.loading || s.connection.connect { wait_for_refresh(mut s); return }
     s.connection.pending = s.lib.items[id].id.clone()
     s.connection.like = s.connection.pending.clone()
 }
 
 fn advance(mut s: State, delta: i64) {
     if s.play.order.is_empty() { return }
-    if delta < 0 && (s.play.elapsed > 3.0 || s.play.cursor == 0) { s.play.elapsed = 0.0; if s.play.command != .Load { s.play.command = .Seek }; return }
+    if delta < 0 && (s.play.elapsed > 3.0 || s.play.cursor == 0) { seek(mut s, 0.0); return }
     if delta > 0 && s.play.cursor + 1 >= s.play.order.len() { return }
     s.play.cursor = (s.play.cursor.to_i64() + delta).to_u64()
     start(mut s)

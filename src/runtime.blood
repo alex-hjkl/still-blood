@@ -102,8 +102,7 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                 s.art.fetching = ""
                 if !s.connection.connected { continue }
                 if s.art.covers.len() >= 12 {
-                    let oldest = s.art.covers.keys_view()[0].clone()
-                    if s.art.covers.shift_remove(oldest) is .Some(img) && !img.is_none() { sh.release_image(img) }
+                    if s.art.covers.shift_remove(stale_cover(s)) is .Some(img) && !img.is_none() { sh.release_image(img) }
                 }
                 let img = match move bitmap {
                     .Some(data) => sh.upload_image(data.pixels, data.w.to_u64(), data.h.to_u64())
@@ -117,7 +116,7 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                     let _ = s.art.covers.insert(move id, img)
                 }
             }
-            .Progress(n) => { s.status = "Indexing $n songs…"; s.status_error = false }
+            .Progress(n) => if !s.status_error { s.status = "Indexing $n songs…" }
             .Failed(message) => {
                 s.connection.loading = false
                 s.status = move message
@@ -160,10 +159,21 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
 fn install_library(mut s: State, move lib: Library, saved: Session) {
     let query = s.nav.query.clone()
     let editing = s.nav.editing
+    let results = trail(s, true)
+    let depth = s.nav.parents.len()
+    let top = s.nav.page.top
     s.lib = move lib
     restore(mut s, saved)
-    if !query.is_empty() { update_query(mut s, move query) }
+    if !query.is_empty() {
+        update_query(mut s, move query)
+        follow(mut s, results)
+    }
     s.nav.editing = editing
+    if s.nav.parents.len() == depth {
+        // Keep the scroll position too, as far as the refreshed page allows.
+        s.nav.page.top = top
+        adjust(mut s, s.nav.page.pos.to_i64())
+    }
     if current(s) == 0 || s.lib.items[current(s)].id != saved.current {
         s.play.playing = false
         s.play.command = .Stop
@@ -172,8 +182,16 @@ fn install_library(mut s: State, move lib: Library, saved: Session) {
     } else if s.connection.connected { s.play.prepare = true }
 }
 
+/// Oldest cached cover that is not on screen for the playing or selected track.
+fn stale_cover(s: State) -> str {
+    for key in s.art.covers.keys_view() {
+        if key != s.lib.items[current(s)].cover && key != s.lib.items[selected(s)].cover { return key.clone() }
+    }
+    ""
+}
+
 fn request_cover(mut s: State, covers: std.sync.Channel<Job>) needs { std.sys.Clock } {
-    if s.connection.connected && !s.demo && !s.connection.loading && s.art.fetching.is_empty() {
+    if s.connection.connected && !s.demo && s.art.fetching.is_empty() {
         let now = std.sys.Clock.now()
         for row in [current(s), selected(s)] {
             let key = s.lib.items[row].cover

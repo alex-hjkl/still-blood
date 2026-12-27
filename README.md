@@ -13,7 +13,7 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 ## Features
 
 - **Multi-column Yazi-style browsing**: Browse Artists, Albums, Songs, Folders, and Liked songs across parent, current, and preview columns. Albums under an artist are sorted oldest first; tracks under an album are sorted by disc and track number; track selections show metadata and cover art in the preview pane.
-- **Instant local search**: Searches artists, albums, and songs across the entire indexed library as you type, and restores your previous page and selection when cleared.
+- **Instant local search**: Searches artists, albums, and songs across the entire indexed library as you type. Words can match the title and the artist in any order, such as `fenn blue hour`. Clearing the search restores your previous page and selection.
 - **Gapless playback & queue controls**: Streams authenticated tracks via `libmpv` with next-track prefetching, shuffle without restarting the current track, seek/scrubbing, volume slider, and mute.
 - **Favorites synchronization**: Like or unlike tracks from lists, folders, or the player bar with live Subsonic `star`/`unstar` sync.
 - **Persistent sessions & Keychain storage**: Saves preferences (`settings.json`), per-account playback queue/position/navigation trail (`queue-<id>.json`), and optional login credentials in the macOS Keychain.

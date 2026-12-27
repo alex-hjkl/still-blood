@@ -590,3 +590,122 @@ test "Russian navigation keys stay text in search" {
     w.input_with(mut s, .Key { key: .Char { ch: 'о' } }, draw, on)
     assert s.nav.query == "о"
 }
+
+fn play_first(mut s: State) {
+    for _ in 0..3 { dispatch(mut s, .Open(false)) }
+}
+
+test "refresh keeps the search cursor and scroll position" {
+    let s = demo_state()
+    dispatch(mut s, .Query("blue"))
+    dispatch(mut s, .Step(14))
+    dispatch(mut s, .Step(-3))
+    let page = s.nav.page
+    assert page.pos == 11 && page.top > 0
+    let title = s.lib.items[selected(s)].title.clone()
+    let saved = snapshot(s)
+    install_library(mut s, demo_library(), saved)
+    assert s.nav.query == "blue"
+    assert s.nav.page.id == SEARCH && s.nav.page.pos == page.pos && s.nav.page.top == page.top
+    assert s.lib.items[selected(s)].title == title
+}
+
+test "refresh keeps an album opened from search" {
+    let s = demo_state()
+    dispatch(mut s, .Query("moss"))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Step(2))
+    let page = s.nav.page
+    assert page.id != SEARCH
+    let saved = snapshot(s)
+    install_library(mut s, demo_library(), saved)
+    assert s.nav.page.id == page.id && s.nav.page.pos == 2
+    dispatch(mut s, .Back)
+    assert s.nav.page.id == SEARCH
+    dispatch(mut s, .Escape)
+    assert s.nav.page.id == ARTISTS && s.nav.parents.is_empty()
+}
+
+test "refresh returns to results when the opened album is gone" {
+    let s = demo_state()
+    dispatch(mut s, .Query("moss"))
+    dispatch(mut s, .Open(false))
+    let saved = snapshot(s)
+    let lib = library()
+    add_song(mut lib, subsonic.Song { id: "new", title: "Moss" })
+    finish(mut lib)
+    install_library(mut s, move lib, saved)
+    assert s.nav.page.id == SEARCH && s.nav.page.pos == 0
+}
+
+test "resuming playback clears its error" {
+    let s = demo_state()
+    play_first(mut s)
+    s.play.playing = false
+    s.status = "Playback failed. Press Space to retry."
+    s.status_error = true
+    dispatch(mut s, .Play)
+    assert s.play.playing && s.status.is_empty() && !s.status_error
+}
+
+test "seeking works without a known duration" {
+    let s = demo_state()
+    play_first(mut s)
+    let id = current(s)
+    s.lib.items[id].seconds = 0
+    s.play.elapsed = 60.0
+    dispatch(mut s, .Seek(10.0))
+    assert s.play.elapsed == 70.0
+    dispatch(mut s, .Scrub(0.5))
+    assert s.play.elapsed == 70.0
+    dispatch(mut s, .Seek(-100.0))
+    assert s.play.elapsed == 0.0
+}
+
+test "status bar keeps the selected row visible" {
+    let s = demo_state()
+    let _ = fit(mut s)
+    let rows = s.nav.rows
+    dispatch(mut s, .Edge(true))
+    s.status = "Refreshing library…"
+    assert fit(mut s) && s.nav.rows < rows
+    assert s.nav.page.pos < s.nav.page.top + s.nav.rows
+    assert !fit(mut s)
+    s.status = ""
+    assert fit(mut s) && s.nav.rows == rows
+}
+
+test "search matches artist and title in any order" {
+    let lib = demo_library()
+    for query in ["fenn blue hour", "blue hour fenn"] {
+        search(mut lib, query)
+        let first = lib.items[SEARCH].children[0]
+        assert lib.items[first].title == "Blue Hour" && lib.items[first].artist == "Fenn"
+    }
+}
+
+test "blocked actions explain a running refresh" {
+    let s = demo_state()
+    s.demo = false
+    s.connection.loading = true
+    let id = s.lib.items[SONGS].children[0]
+    dispatch(mut s, .Like(id))
+    assert s.status_error && s.connection.pending.is_empty()
+    s.status = ""
+    s.status_error = false
+    dispatch(mut s, .Forget)
+    assert s.status_error && !s.connection.forget
+}
+
+test "cover eviction spares visible artwork" {
+    let s = demo_state()
+    play_first(mut s)
+    let playing = current(s)
+    let chosen = selected(s)
+    s.lib.items[playing].cover = "playing"
+    if chosen != playing { s.lib.items[chosen].cover = "playing" }
+    let _ = s.art.covers.insert("playing", ui.ImageId.none())
+    assert stale_cover(s).is_empty()
+    let _ = s.art.covers.insert("old", ui.ImageId.none())
+    assert stale_cover(s) == "old"
+}

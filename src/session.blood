@@ -49,27 +49,41 @@ fn snapshot(s: State) -> Session {
     let saved = Session { elapsed: s.play.elapsed, current: s.lib.items[current(s)].id.clone(), section: s.prefs.section }
     for id in s.play.queue { saved.queue.push(s.lib.items[id].id.clone()) }
     for id in s.play.order { saved.order.push(s.lib.items[id].id.clone()) }
-    for i in 0..(s.nav.parents.len()+1) {
-        let page = if i < s.nav.parents.len() { s.nav.parents[i] } else { s.nav.page }
-        if page.id == SEARCH { break }
-        if s.lib.items[page.id].children.get_cloned(page.pos) is .Some(id) {
-            saved.trail.push(s.lib.items[id].id.clone())
-        }
-    }
+    saved.trail = trail(s, false)
     move saved
 }
 
-fn restore(mut s: State, saved: Session) {
-    section(mut s, std.num.min(LIKED, saved.section))
-    for i in 0..saved.trail.len() {
-        let key = saved.trail[i].clone()
+/// Selected item IDs, one per open page: up to the search page, or from it onward.
+fn trail(s: State, searching: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let found = false
+    for i in 0..(s.nav.parents.len()+1) {
+        let page = if i < s.nav.parents.len() { s.nav.parents[i] } else { s.nav.page }
+        if page.id == SEARCH { found = true }
+        if found != searching { continue }
+        if s.lib.items[page.id].children.get_cloned(page.pos) is .Some(id) {
+            out.push(s.lib.items[id].id.clone())
+        }
+    }
+    move out
+}
+
+/// Reselect a trail from the current page, stopping at the first item that no longer exists.
+fn follow(mut s: State, trail: Vec<str>) {
+    for i in 0..trail.len() {
+        let key = trail[i].clone()
         let id = s.lib.ids.lookup(key) ?? (s.lib.ids.lookup("t:$key") ?? 0)
         if id == 0 { break }
         let pos = locate(s.lib.items[s.nav.page.id].children, id)
         adjust(mut s, pos.to_i64())
         if selected(s) != id || s.lib.items[id].kind == .Track { break }
-        if i + 1 < saved.trail.len() { open_item(mut s, false) }
+        if i + 1 < trail.len() { open_item(mut s, false) }
     }
+}
+
+fn restore(mut s: State, saved: Session) {
+    section(mut s, std.num.min(LIKED, saved.section))
+    follow(mut s, saved.trail)
     s.play.queue.clear()
     s.play.order.clear()
     for key in saved.queue {
@@ -81,7 +95,7 @@ fn restore(mut s: State, saved: Session) {
     if s.play.order.len() != s.play.queue.len() { s.play.order = s.play.queue.clone() }
     let id = s.lib.ids.lookup("t:${saved.current}") ?? 0
     s.play.cursor = locate(s.play.order, id)
-    s.play.elapsed = if id != 0 && current(s) == id { std.num.clamp(saved.elapsed, 0.0, s.lib.items[id].seconds.to_f64()) } else { 0.0 }
+    s.play.elapsed = if id != 0 && current(s) == id { clamp_position(s, id, saved.elapsed) } else { 0.0 }
 }
 
 fn save(s: State) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {

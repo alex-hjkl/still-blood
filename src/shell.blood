@@ -226,7 +226,7 @@ fn status_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
     let bg = if s.status_error { p.pink.with_alpha(0.14) } else { p.panel }
     let ink = if s.status_error { p.pink } else { p.muted }
     let style = v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.xy(18.0, 6.0) })
-    v.row("status", ui.Box { h: .Fixed(32.0), align: .Center, gap: 10.0, style }) { mut v =>
+    v.row("status", ui.Box { h: .Fixed(STATUS_HEIGHT), align: .Center, gap: 10.0, style }) { mut v =>
         icon(mut v, "icon", if s.status_error { "exclamationmark.triangle" } else { "arrow.triangle.2.circlepath" }, ink, 13.0)
         v.text_box("text", s.status, .Fill, .Hug, font(mut v, ink, 13.0, false))
         if s.status_error { control(mut v, "dismiss", "xmark", ink, .ClearStatus) }

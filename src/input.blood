@@ -82,7 +82,6 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Tab, plain, .Section((s.prefs.section + 1) % 5))
     v.key(.Tab, shift, .Section((s.prefs.section + 4) % 5))
     shortcut(mut v, 'r', 'к', plain, .Refresh)
-    shortcut(mut v, 'e', 'у', plain, .Step(page))
 }
 
 fn step(mut s: State, delta: i64) {
@@ -146,7 +145,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Quit => cmds.quit()
         .Refresh => if !s.demo && !s.connection.loading && s.connection.pending.is_empty() { s.connection.connect = true }
         .Play => {
-            if current(s) != 0 { s.play.playing = !s.play.playing }
+            if current(s) != 0 {
+                s.play.playing = !s.play.playing
+                if s.play.playing && s.status_error { s.status = ""; s.status_error = false }
+            }
             else if !s.nav.help { open_item(mut s, false) }
         }
         .Skip(delta) => advance(mut s, delta)
@@ -178,9 +180,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Mute => s.play.muted = !s.play.muted
         .Seek(delta) => {
             if current(s) != 0 {
-                let duration = s.lib.items[current(s)].seconds.to_f64()
-                s.play.elapsed = std.num.clamp(s.play.elapsed + delta, 0.0, duration)
-                if s.play.command != .Load { s.play.command = .Seek }
+                seek(mut s, s.play.elapsed + delta)
             }
         }
         .ScrubPreview(value) => {
@@ -188,17 +188,17 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Scrub(fraction) => {
             s.play.scrub = .None
-            if current(s) != 0 {
-                s.play.elapsed = std.num.clamp(fraction, 0.0, 1.0) * s.lib.items[current(s)].seconds.to_f64()
-                if s.play.command != .Load { s.play.command = .Seek }
-            }
+            let duration = s.lib.items[current(s)].seconds.to_f64()
+            if current(s) != 0 && duration > 0.0 { seek(mut s, std.num.clamp(fraction, 0.0, 1.0) * duration) }
         }
         .Url(value) => if !s.connection.loading { s.connection.login.url = move value }
         .User(value) => if !s.connection.loading { s.connection.login.user = move value }
         .Password(value) => if !s.connection.loading { password_edit(mut s, move value) }
         .Remember => s.connection.remember = !s.connection.remember
         .Connect => if !s.connection.loading { s.connection.connect = true }
-        .Forget => if !s.connection.loading && !s.demo { s.connection.forget = true }
+        .Forget => if !s.demo {
+            if s.connection.loading { wait_for_refresh(mut s) } else { s.connection.forget = true }
+        }
     }
     move cmds
 }
