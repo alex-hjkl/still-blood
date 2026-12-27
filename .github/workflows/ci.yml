@@ -25,6 +25,8 @@ jobs:
         run: brew install mpv
       - name: Verify Blood toolchain
         run: blood --version
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Check and lint
         run: blood check && blood lint
       - name: Run unit and integration tests

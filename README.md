@@ -113,6 +113,7 @@ StillBlood checks playback progress every 30 seconds and saves changed sessions.
 Run the Blood test suite (includes library indexing, search, navigation, queue/shuffle, session serialization, and `libmpv` null-output playback tests):
 
 ```sh
+blood pkg fetch
 blood check && blood lint && blood test
 blood test --asan
 blood test --ubsan
