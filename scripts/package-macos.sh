@@ -13,7 +13,7 @@ app="$tmp/unpacked/StillBlood.app"
 codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 exe="$app/Contents/MacOS/StillBlood"
-lipo -verify_arch arm64 "$exe"
+lipo "$exe" -verify_arch arm64
 test "$("$exe" --version)" = "Still Blood $version"
 mv "$tmp/app.zip" "$archive"
 echo "Verified $archive"

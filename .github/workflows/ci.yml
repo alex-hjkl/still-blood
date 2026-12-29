@@ -62,16 +62,20 @@ jobs:
           blood pkg fetch
           git diff --exit-code HEAD -- package.lock
           blood pkg fetch --frozen
-      - name: Check, test and build
+      - name: Set the app version
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export STILL_BLOOD_VERSION="${GITHUB_REF_NAME#v}"; fi
-          just ci
+          version=0.0.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "STILL_BLOOD_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Check, test and build
+        run: just ci
       - name: Release memory checks
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: just sanitize
       - name: Package the app
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: bash scripts/package-macos.sh "${GITHUB_REF_NAME#v}"
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: bash scripts/package-macos.sh "$STILL_BLOOD_VERSION"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v')
         with:
