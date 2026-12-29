@@ -25,7 +25,7 @@ fn cache_file(login: Account) -> str {
     "library-v1-${account_key(login)}.jsonl"
 }
 
-fn cache_song(mut data: str, song: subsonic.Song) {
+fn cache_song(mut data: str, song: subsonic.SongSummary) {
     let row = CachedSong {
         id: song.id.clone(), title: song.title.clone(), artist: song.artist.clone(),
         album: song.album.clone(), album_id: song.album_id.clone(),
@@ -43,7 +43,7 @@ fn cached_library(data: str) -> Option<Library> {
     let lib = library()
     for line in data.lines_views() {
         let row = std.json.decode<CachedSong>(line) catch { std.json.Bad => return .None }
-        add_song(mut lib, subsonic.Song {
+        add_song(mut lib, subsonic.SongSummary {
             id: move row.id, title: move row.title, artist: move row.artist,
             album: move row.album, album_id: move row.album_id,
             display_album_artist: move row.owner, path: move row.path,

@@ -5,7 +5,7 @@ priv fn synthetic(count: u64) -> Library {
     for i in 0..count {
         let a = i / 100
         let b = i / 10
-        add_song(mut lib, subsonic.Song {
+        add_song(mut lib, subsonic.SongSummary {
             id: "$i", title: "Blue Hour $i", artist: .Some("Artist $a"),
             album: .Some("Album $b"), path: .Some("/Music/$a/$b/$i.flac")
         })

@@ -81,6 +81,19 @@ fn follow(mut s: State, trail: Vec<str>) {
     }
 }
 
+/// Restored IDs are library indices. Count occurrences so repeated tracks remain valid.
+fn valid_order(play: Playback, item_count: u64) -> bool {
+    if play.queue.len() != play.order.len() { return false }
+    if play.queue == play.order { return true }
+    let counts = Vec.filled(item_count, 0u64)
+    for id in play.queue { counts[id] += 1 }
+    for id in play.order {
+        if counts[id] == 0 { return false }
+        counts[id] -= 1
+    }
+    true
+}
+
 fn restore(mut s: State, saved: Session) {
     section(mut s, std.num.min(LIKED, saved.section))
     follow(mut s, saved.trail)
@@ -92,7 +105,7 @@ fn restore(mut s: State, saved: Session) {
     for key in saved.order {
         if s.lib.ids.lookup("t:$key") is .Some(id) { s.play.order.push(id) }
     }
-    if s.play.order.len() != s.play.queue.len() { s.play.order = s.play.queue.clone() }
+    if !valid_order(s.play, s.lib.items.len()) { s.play.order = s.play.queue.clone() }
     let id = s.lib.ids.lookup("t:${saved.current}") ?? 0
     s.play.cursor = locate(s.play.order, id)
     s.play.elapsed = if id != 0 && current(s) == id { clamp_position(s, id, saved.elapsed) } else { 0.0 }

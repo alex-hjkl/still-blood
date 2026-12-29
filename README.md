@@ -38,7 +38,7 @@ The app is not notarized, so macOS blocks the first launch. Open **System Settin
 - [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
 - `libmpv`: `brew install mpv`
 
-The manifest and lockfile pin exact Git revisions of blood-mpv 0.2.1 and blood-subsonic 0.3.1. No sibling checkouts are required.
+The manifest and lockfile pin exact Git revisions of blood-mpv 0.3.0 and blood-subsonic 0.4.0. No sibling checkouts are required.
 
 ## Build and Run
 
@@ -146,8 +146,8 @@ python3 tests/server.py
 Push a version tag. CI runs every check, builds the app and attaches it to a draft release, which you publish on GitHub after trying the download.
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## License

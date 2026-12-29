@@ -92,9 +92,6 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                 if session != s.connection.session { continue }
                 s.art.fetching = ""
                 if !s.connection.connected { continue }
-                if s.art.covers.len() >= 12 {
-                    if s.art.covers.shift_remove(stale_cover(s)) is .Some(img) && !img.is_none() { sh.release_image(img) }
-                }
                 let img = match move bitmap {
                     .Some(data) => sh.upload_image(data.pixels, data.w.to_u64(), data.h.to_u64())
                     .None => ui.ImageId.none()
@@ -103,6 +100,9 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                     if s.art.retry.len() >= 32 { s.art.retry.clear() }
                     let _ = s.art.retry.insert(move id, std.sys.Clock.now() + COVER_RETRY)
                 } else {
+                    if s.art.covers.len() >= 12 {
+                        if s.art.covers.shift_remove(stale_cover(s)) is .Some(img) && !img.is_none() { sh.release_image(img) }
+                    }
                     let _ = s.art.retry.remove(id)
                     let _ = s.art.covers.insert(move id, img)
                 }

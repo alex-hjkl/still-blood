@@ -81,25 +81,48 @@ fn settle_like(replies: std.sync.Channel<Update>) needs { std.sys.Clock } {
 
 fn scan(client: subsonic.Client, cache: str, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>) -> Option<Library>
     needs { http.Client, std.sys.Random, std.sys.Fs, std.Log } fails { subsonic.Error } {
+    let writing = !cache.is_empty()
+    if !writing { return scan_pages(client, replies, requests, .None, mut writing)? }
+    let file = std.sys.AtomicFile.create(cache, 384u32) catch {
+        std.sys.IoError => {
+            std.Log.warn("library cache unavailable", [])
+            writing = false
+            return scan_pages(client, replies, requests, .None, mut writing)?
+        }
+    }
+    let result = scan_pages(client, replies, requests, .Some(file), mut writing) catch {
+        err => { std.sys.AtomicFile.abort(move file); fail err }
+    }
+    if writing && result.is_some() {
+        std.sys.AtomicFile.commit(move file) catch { std.sys.IoError => std.Log.warn("library cache commit failed", []) }
+    } else { std.sys.AtomicFile.abort(move file) }
+    move result
+}
+
+fn scan_pages(client: subsonic.Client, replies: std.sync.Channel<Update>, requests: std.sync.Channel<Job>,
+    file: Option<view std.sys.AtomicFile>, mut writing: bool) -> Option<Library>
+    needs { http.Client, std.sys.Random, std.sys.Fs, std.Log } fails { subsonic.Error } {
     let lib = library()
-    let data = ""
     let pages = client.song_pages(subsonic.PageOptions { size: 500 })?
     let count = 0u64
     while requests.len() == 0 {
-        let .Some(songs) = pages.next()? else { break }
+        let .Some(songs) = pages.next_summaries()? else { break }
+        let data = ""
         for song in songs {
             let before = lib.items.len()
             add_song(mut lib, song)
-            if !cache.is_empty() && lib.items.len() > before { cache_song(mut data, song) }
+            if writing && lib.items.len() > before { cache_song(mut data, song) }
+        }
+        if writing && file is .Some(out) {
+            std.sys.AtomicFile.write_all(out, data) catch {
+                std.sys.IoError => { writing = false; std.Log.warn("library cache write failed", []) }
+            }
         }
         count += songs.len()
         let _ = replies.send(.Progress(count))
     }
     if requests.len() > 0 { return .None }
     finish(mut lib)
-    if !cache.is_empty() {
-        private_write(cache, data) catch { std.sys.IoError => std.Log.warn("library cache write failed", []) }
-    }
     .Some(move lib)
 }
 
@@ -131,7 +154,7 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             }
             .Cover(c, session, id) => {
                 let bitmap: Option<image.Image> = try {
-                    let body = c.fetch_cover_art(id, .Some(240))?
+                    let body = c.with_max_response_bytes(4_194_304)?.fetch_cover_art(id, .Some(240))?
                     decode_artwork(body.data)
                 } catch {
                     err => {

@@ -3,24 +3,20 @@ namespace still
 @derive(Copy)
 struct Deck {
     position: Option<f64> = .None
-    priv current: Option<mpv.EntryId> = .None
-    priv prepared: Option<mpv.EntryId> = .None
+    queue: mpv.RollingQueue = mpv.RollingQueue.new()
 }
 
 fn audio_load(mut d: Deck, mut p: mpv.Player, url: str, next: str, start: f64, paused: bool) needs { mpv.Native } fails { mpv.Error } {
     d.position = .None
     p.set_paused(true)?
     let opts = mpv.LoadOptions { start: if start > 0.0 { .Some(start) } else { .None } }
-    d.current = .Some(p.load_with(url, opts)?)
-    d.prepared = if next.is_empty() { .None } else { .Some(p.append_entry(next)?) }
+    d.queue.load(p, url, opts)?
+    if !next.is_empty() { audio_next(mut d, mut p, next)? }
     p.set_paused(paused)?
 }
 
 fn audio_next(mut d: Deck, mut p: mpv.Player, next: str) needs { mpv.Native } fails { mpv.Error } {
-    if d.current is .None { return }
-    d.prepared = .None
-    if next.is_empty() { p.clear_queue()? }
-    else { d.prepared = .Some(p.replace_next(next)?) }
+    d.queue.prepare(p, if next.is_empty() { .None } else { .Some(next.clone()) })?
 }
 
 @derive(Copy, Eq)
@@ -29,26 +25,13 @@ enum PlaybackEvent { Idle, Advanced, Ended, Failed }
 fn audio_poll(mut d: Deck, mut p: mpv.Player, wait_ms: u32) -> PlaybackEvent needs { mpv.Native } fails { mpv.Error } {
     loop {
         let .Some(event) = p.wait(wait_ms) else { return .Idle }
-        match event {
-            .Value { token: 1, result: .Ok(.Real(seconds)) } => d.position = .Some(seconds)
-            .StartFile(id) if d.current == .Some(id) => d.position = .None
-            .EndFile { id, reason } => {
-                // A replaced track can still have events waiting in the queue.
-                if d.current != .Some(id) { continue }
-                d.position = .None
-                d.current = .None
-                if reason is .Eof {
-                    if d.prepared is .None { return .Ended }
-                    d.current = d.prepared
-                    d.prepared = .None
-                    return .Advanced
-                }
-                d.prepared = .None
-                p.stop()?
-                return .Failed
-            },
-            .Shutdown | .QueueOverflow => return .Failed,
-            _ => {},
+        if event is .Value { token: 1, result: .Ok(.Real(seconds)) } { d.position = .Some(seconds) }
+        match d.queue.handle(event) {
+            .Unchanged => continue
+            .Started => d.position = .None
+            .Advanced => { d.position = .None; return .Advanced }
+            .Ended => { d.position = .None; return .Ended }
+            .Failed => { d.position = .None; p.stop()?; return .Failed }
         }
     }
 }
