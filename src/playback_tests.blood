@@ -1,0 +1,91 @@
+namespace still
+
+@tag("playback")
+test "demo playback advances clock and tracks" {
+    let s = demo_state()
+    dispatch(mut s, .Section(2))
+    dispatch(mut s, .Open(false))
+    let first = current(s)
+    let t = Transport {}
+    provide { std.sys.Host, mpv.Native } {
+        let player = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") }) catch {
+            err => { std.sys.Stdio.eprintln("mpv open failed: $err"); assert false; return }
+        }
+        defer mpv.Player.close(move player)
+        let ok = try {
+            let _ = playback(mut s, mut t, mut player, 1000000000)?
+            let changed = playback(mut s, mut t, mut player, 2000000000)?
+            assert changed
+            assert s.play.elapsed >= 0.9
+            s.play.elapsed = s.lib.items[first].seconds.to_f64()
+            let _ = playback(mut s, mut t, mut player, 2500000000)?
+            true
+        } catch { _ => { std.sys.Stdio.eprintln("demo playback failed"); false } }
+        assert ok
+        assert current(s) != first
+    }
+}
+
+@tag("playback")
+test "rolling playback uses per-entry offsets and reports one transition" {
+    provide { std.sys.Host, mpv.Native } {
+        let p = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") })?
+        defer mpv.Player.close(move p)
+        let d = Deck {}
+        p.observe_playback(1, .Position)?
+        let silence = "av://lavfi:anullsrc=d=0.35"
+        audio_load(mut d, mut p, silence, silence, 0.1, true)?
+        audio_next(mut d, mut p, silence)?
+        p.set_paused(false)?
+        let advanced = false
+        let observed = false
+        for _ in 0..400 {
+            match audio_poll(mut d, mut p, 10)? {
+                .Idle => if d.position.is_some() { observed = true }
+                .Advanced => { assert !advanced; advanced = true }
+                .Ended => { assert advanced && observed; return }
+                .Failed => { assert false; return }
+            }
+        }
+        assert false
+    }
+}
+
+@tag("playback")
+test "refresh stops a missing stream even with a surviving queue" {
+    let s = demo_state()
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let saved = snapshot(s)
+    let lib = library()
+    add_song(mut lib, subsonic.SongSummary { id: saved.queue[1].clone(), title: "Remaining" })
+    finish(mut lib)
+    install_library(mut s, move lib, saved)
+    assert !s.play.playing && s.play.command == .Stop
+    assert s.play.order.len() == 1 && s.play.elapsed == 0.0
+}
+
+@tag("playback")
+test "resuming playback clears its error" {
+    let s = demo_state()
+    play_first(mut s)
+    s.play.playing = false
+    s.status = problem("Playback failed. Press Space to retry.")
+    dispatch(mut s, .Play)
+    assert s.play.playing && s.status.text.is_empty() && !s.status.error
+}
+
+@tag("playback")
+test "seeking works without a known duration" {
+    let s = demo_state()
+    play_first(mut s)
+    let id = current(s)
+    s.lib.items[id].seconds = 0
+    s.play.elapsed = 60.0
+    dispatch(mut s, .Seek(10.0))
+    assert s.play.elapsed == 70.0
+    dispatch(mut s, .Scrub(0.5))
+    assert s.play.elapsed == 70.0
+    dispatch(mut s, .Seek(-100.0))
+    assert s.play.elapsed == 0.0
+}

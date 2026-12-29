@@ -1,0 +1,105 @@
+namespace still
+
+@tag("unit")
+test "refresh keeps the search cursor and scroll position" {
+    let s = demo_state()
+    dispatch(mut s, .Query("blue"))
+    dispatch(mut s, .Step(14))
+    dispatch(mut s, .Step(-3))
+    let page = s.nav.page
+    assert page.pos == 11 && page.top > 0
+    let title = s.lib.items[selected(s)].title.clone()
+    let saved = snapshot(s)
+    install_library(mut s, demo_library(), saved)
+    assert s.nav.query == "blue"
+    assert s.nav.page.id == SEARCH && s.nav.page.pos == page.pos && s.nav.page.top == page.top
+    assert s.lib.items[selected(s)].title == title
+}
+
+@tag("unit")
+test "refresh keeps an album opened from search" {
+    let s = demo_state()
+    dispatch(mut s, .Query("moss"))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Step(2))
+    let page = s.nav.page
+    assert page.id != SEARCH
+    let saved = snapshot(s)
+    install_library(mut s, demo_library(), saved)
+    assert s.nav.page.id == page.id && s.nav.page.pos == 2
+    dispatch(mut s, .Back)
+    assert s.nav.page.id == SEARCH
+    dispatch(mut s, .Escape)
+    assert s.nav.page.id == ARTISTS && s.nav.parents.is_empty()
+}
+
+@tag("unit")
+test "refresh returns to results when the opened album is gone" {
+    let s = demo_state()
+    dispatch(mut s, .Query("moss"))
+    dispatch(mut s, .Open(false))
+    let saved = snapshot(s)
+    let lib = library()
+    add_song(mut lib, subsonic.SongSummary { id: "new", title: "Moss" })
+    finish(mut lib)
+    install_library(mut s, move lib, saved)
+    assert s.nav.page.id == SEARCH && s.nav.page.pos == 0
+}
+
+@tag("integration")
+test "connection commands sign in, send a like and forget the account" {
+    let env = std.sys.EnvMap.from([("HOME", "/home")])?
+    provide {
+        ui.WindowHost, std.sys.MemFs, std.sys.Clock.Test, ui.desktop.CredentialHost.Memory,
+        std.sys.Env.Fixed(move env)
+    } {
+        let sh = ui.Window.open(320.0, 200.0, "sync", .Dark, .Headless { scale: .Scale1x })
+        assert sh.is_open()
+        defer sh.close()
+        let scans = std.sync.Channel.unbounded<Job>()
+        let covers = std.sync.Channel.unbounded<Job>()
+        let likes = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let queues = Queues { scans, covers, likes, replies }
+        let s = State {}
+        dispatch(mut s, .Connect)
+        assert synchronize(mut s, mut sh, queues)
+        assert s.status.error && !s.connection.loading && s.connection.command == .None
+
+        s.connection.login = Account { url: "https://music.example", user: "u", password: "p" }
+        s.connection.remember = true
+        dispatch(mut s, .Connect)
+        assert synchronize(mut s, mut sh, queues)
+        assert s.connection.loading && queues.scans.len() == 1
+        let _ = queues.replies.send(.Loaded { lib: demo_library(), cached: false })
+        assert synchronize(mut s, mut sh, queues)
+        assert s.connection.connected && !s.connection.loading && vault_load().is_some()
+
+        for i in 0..12 { let _ = s.art.covers.insert("cached-$i", ui.ImageId.none()) }
+        let _ = replies.send(.Cover { session: s.connection.session, id: "missing", bitmap: .None })
+        assert synchronize(mut s, mut sh, queues)
+        assert s.art.covers.len() == 12 && s.art.retry.contains("missing")
+
+        let id = s.lib.items[SONGS].children[0]
+        let liked = s.lib.items[id].liked
+        dispatch(mut s, .Like(id))
+        let _ = synchronize(mut s, mut sh, queues)
+        assert queues.likes.len() == 1 && !s.connection.pending.is_empty()
+        let _ = queues.replies.send(.Liked { session: s.connection.session, id: s.lib.items[id].id.clone(), value: !liked, ok: true })
+        let _ = synchronize(mut s, mut sh, queues)
+        assert s.lib.items[id].liked != liked && s.connection.pending.is_empty()
+
+        let stored = try { save(s)?; true } catch { std.sys.IoError => false }
+        assert stored
+        assert read_file(session_file(s.connection.login)).is_some()
+        let file = session_file(s.connection.login)
+        dispatch(mut s, .Forget)
+        assert synchronize(mut s, mut sh, queues)
+        assert !s.connection.connected && s.connection.login.password.is_empty()
+        assert vault_load() is .None && read_file(file) is .None
+        let _ = std.sync.Channel.into_vec<Job>(move scans)
+        let _ = std.sync.Channel.into_vec<Job>(move covers)
+        let _ = std.sync.Channel.into_vec<Job>(move likes)
+        let _ = std.sync.Channel.into_vec<Update>(move replies)
+    }
+}

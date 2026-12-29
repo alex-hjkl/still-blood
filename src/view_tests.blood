@@ -1,0 +1,64 @@
+namespace still
+
+@budget(max_heap_allocs: 0)
+priv fn browse_without_allocating(mut s: State) -> u64 {
+    let total = 0u64
+    for i in 0..50i64 {
+        adjust(mut s, i)
+        total += selected(s) + current(s) + locate(s.lib.items[SONGS].children, selected(s))
+        if compare(s.lib.items[selected(s)], s.lib.items[current(s)], .Folder) is .Less { total += 1 }
+    }
+    total
+}
+
+@tag("integration")
+test "browsing and redrawing do not allocate" {
+    let s = demo_state()
+    dispatch(mut s, .Section(SONGS))
+    dispatch(mut s, .Open(false))
+    assert browse_without_allocating(mut s) > 0
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..2 { w.invalidate(); let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw) }
+    w.invalidate()
+    let before = std.perf.heap_allocs()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert std.perf.heap_allocs() == before
+}
+
+@tag("integration")
+test "screen readers hear every control" {
+    let s = demo_state()
+    play_first(mut s)
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let app = ui.key("root").child("app")
+    let bar = app.child("player").child("transport")
+    assert w.a11y.speak(bar.child("buttons").child("play").child("action")) == "Pause, button"
+    assert w.a11y.speak(bar.child("buttons").child("next").child("action")) == "Next track, button"
+    assert w.a11y.speak(bar.child("progress").child("seek").child("action")) == "Position, button, 0"
+    assert w.a11y.speak(app.child("player").child("gain").child("action")) == "Volume, button, 70"
+    assert w.a11y.speak(app.child("top").child("help").child("action")) == "Keyboard shortcuts, button"
+    assert w.a11y.speak(app.child("main").child("sidebar").index(1)) == "Albums, button"
+}
+
+@tag("integration")
+test "clicking buttons and dragging meters send one action" {
+    let s = demo_state()
+    play_first(mut s)
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let player = ui.key("root").child("app").child("player")
+    let transport = player.child("transport")
+    press(mut w, mut s, mut sh, transport.child("buttons").child("play").child("action"), 0.5)
+    assert !s.play.playing
+    press(mut w, mut s, mut sh, player.child("gain").child("action"), 0.25)
+    assert s.prefs.volume == 25
+    press(mut w, mut s, mut sh, transport.child("progress").child("seek").child("action"), 0.5)
+    let half = s.lib.items[current(s)].seconds.to_f64() / 2.0
+    assert std.f64.abs(s.play.elapsed - half) < 1.0
+    let liked = s.lib.items[current(s)].liked
+    press(mut w, mut s, mut sh, player.child("heartSlot").child("like").child("action"), 0.5)
+    assert s.lib.items[current(s)].liked != liked
+}

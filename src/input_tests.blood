@@ -1,0 +1,226 @@
+namespace still
+
+@tag("unit")
+test "navigation, search restore, gg and G" {
+    let s = demo_state()
+    dispatch(mut s, .Step(3))
+    assert s.nav.page.pos == 3
+    dispatch(mut s, .G)
+    assert s.nav.first_g
+    dispatch(mut s, .G)
+    assert s.nav.page.pos == 0
+    assert !s.nav.first_g
+    dispatch(mut s, .Edge(true))
+    assert s.nav.page.pos == 22
+
+    // Enter artist -> album, then search and clear to restore album view.
+    dispatch(mut s, .Edge(false))
+    dispatch(mut s, .Open(false))
+    assert s.nav.parents.len() == 1
+    let artist_page = s.nav.page.id
+    dispatch(mut s, .Query("blue hour"))
+    assert s.nav.page.id == SEARCH
+    assert !s.lib.items[SEARCH].children.is_empty()
+    dispatch(mut s, .Escape)
+    assert s.nav.page.id == artist_page
+    assert s.nav.query.is_empty()
+}
+
+@tag("unit")
+test "queue, shuffle, advance, reveal and folder play" {
+    let s = demo_state()
+    dispatch(mut s, .Section(2))
+    dispatch(mut s, .Step(2))
+    let chosen = selected(s)
+    dispatch(mut s, .Open(false))
+    assert current(s) == chosen
+    assert s.play.playing
+
+    // Toggle shuffle keeps the current track at cursor 0.
+    dispatch(mut s, .Shuffle)
+    assert s.prefs.shuffle
+    assert s.play.cursor == 0
+    assert current(s) == chosen
+    assert s.play.order.len() == s.play.queue.len()
+
+    // Previous track restarts after 3 seconds.
+    s.play.elapsed = 12.0
+    dispatch(mut s, .Skip(-1))
+    assert s.play.elapsed == 0.0
+    assert s.play.command == .Load || s.play.command == .Seek
+    assert s.play.cursor == 0
+
+    // Next track advances cursor, then previous at 0s returns to 0.
+    dispatch(mut s, .Skip(1))
+    assert s.play.cursor == 1
+    s.play.elapsed = 1.0
+    dispatch(mut s, .Skip(-1))
+    assert s.play.cursor == 0
+
+    // Reveal navigates to Songs and highlights current track.
+    dispatch(mut s, .Section(ARTISTS))
+    dispatch(mut s, .Reveal)
+    assert s.nav.page.id == SONGS
+    assert selected(s) == current(s)
+
+    // FolderPlay queues all songs under Folders.
+    dispatch(mut s, .Section(FOLDERS))
+    dispatch(mut s, .FolderPlay)
+    assert s.play.queue.len() == s.lib.items[SONGS].children.len()
+    assert s.play.playing
+
+    // Live scrub preview updates during drag and commits on release.
+    dispatch(mut s, .ScrubPreview(.Some(0.5)))
+    assert s.play.scrub == .Some(0.5)
+    dispatch(mut s, .ScrubPreview(.None))
+    assert s.play.scrub is .None
+    dispatch(mut s, .Scrub(0.25))
+    assert s.play.scrub is .None
+    assert s.play.command == .Load || s.play.command == .Seek
+    assert s.play.elapsed > 0.0
+}
+
+@tag("unit")
+test "likes, volume, mute, seek and help" {
+    let s = demo_state()
+    // Seek/scrub are ignored when queue is empty.
+    dispatch(mut s, .Seek(10.0))
+    assert s.play.command == .None
+    dispatch(mut s, .Scrub(0.5))
+    assert s.play.command == .None
+
+    // Toggle like on selected song in demo mode.
+    dispatch(mut s, .Section(2))
+    let track = selected(s)
+    let before = s.lib.items[track].liked
+    dispatch(mut s, .Like(0))
+    assert s.lib.items[track].liked != before
+    dispatch(mut s, .Like(0))
+    assert s.lib.items[track].liked == before
+
+    // Volume clamps to [0, 100] and unmutes.
+    dispatch(mut s, .Mute)
+    assert s.play.muted
+    dispatch(mut s, .Volume(50))
+    assert !s.play.muted
+    assert s.prefs.volume == 100
+    dispatch(mut s, .Volume(-150))
+    assert s.prefs.volume == 0
+
+    // Help toggle and scroll.
+    dispatch(mut s, .Help)
+    assert s.nav.help
+    dispatch(mut s, .Step(4))
+    assert s.nav.help_top == 4
+    dispatch(mut s, .Escape)
+    assert !s.nav.help
+}
+
+@tag("unit")
+test "password masking and edit" {
+    assert masked("secret") == "••••••"
+    let s = State {}
+    s.connection.login.password = "aé🍎b"
+    password_edit(mut s, ui.FieldChange { operation: .Backspace, selection: ui.doc.Selection { anchor: 6, caret: 6 } })
+    assert s.connection.login.password == "a🍎b"
+    password_edit(mut s, ui.FieldChange { operation: .ForwardDelete, selection: s.connection.password_selection })
+    assert s.connection.login.password == "ab"
+    password_edit(mut s, ui.FieldChange { operation: .Paste, selection: s.connection.password_selection, text: "•é" })
+    assert s.connection.login.password == "a•éb"
+    password_edit(mut s, ui.FieldChange { operation: .Cut, selection: ui.doc.Selection { anchor: 9, caret: 3 } })
+    assert s.connection.login.password == "ab"
+}
+
+@tag("unit")
+test "state machine preserves invariants across randomized input sequence" (seed: u64) {
+    let s = demo_state()
+    let rng = std.rand.seeded(seed)
+    let queries: [str; 4] = ["blue", "hr", "fenn", ""]
+    for _ in 0..250u64 {
+        let pick = rng.below(18)
+        let arg = rng.below(5)
+        let msg: Msg = match pick {
+            0 => .Step(1)
+            1 => .Step(-1)
+            2 => .Step(5)
+            3 => .Edge(true)
+            4 => .Edge(false)
+            5 => .G
+            6 => .Open(false)
+            7 => .Open(true)
+            8 => .Back
+            9 => .Section(arg)
+            10 => .Query(queries[arg % 4].clone())
+            11 => .ClearQuery
+            12 => .Shuffle
+            13 => .Skip(if arg % 2 == 0 { 1 } else { -1 })
+            14 => .Like(0)
+            15 => .Volume(if arg % 2 == 0 { 15 } else { -15 })
+            16 => .Scrub(0.4)
+            _ => .Escape
+        }
+        dispatch(mut s, move msg)
+        assert s.nav.page.id < s.lib.items.len()
+        assert s.prefs.volume >= 0 && s.prefs.volume <= 100
+        assert s.play.order.len() == s.play.queue.len()
+        let n = s.lib.items[s.nav.page.id].children.len()
+        if n > 0 {
+            assert s.nav.page.pos < n
+            assert s.nav.page.top <= s.nav.page.pos
+        }
+        if !s.play.order.is_empty() {
+            assert s.play.cursor < s.play.order.len()
+        }
+    }
+    let saved = snapshot(s)
+    let restored = demo_state()
+    restore(mut restored, saved)
+    assert restored.play.order.len() == restored.play.queue.len()
+    assert restored.nav.page.id < restored.lib.items.len()
+}
+
+@tag("unit")
+test "Russian navigation keys stay text in search" {
+    let s = demo_state()
+    let w = ui.Scene.open<Msg>(512, 1120.0, 720.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch: 'о' } }, draw, on)
+    assert s.nav.page.pos == 1
+    let artist = selected(s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'д' } }, draw, on)
+    assert s.nav.page.id == artist
+    w.input_with(mut s, .Key { key: .Char { ch: 'р' } }, draw, on)
+    assert s.nav.page.id == ARTISTS
+    w.input_with(mut s, .Key { key: .Char { ch: '/' } }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch: 'о' } }, draw, on)
+    assert s.nav.query == "о"
+}
+
+@tag("unit")
+test "status bar keeps the selected row visible" {
+    let s = demo_state()
+    let _ = fit(mut s)
+    let rows = s.nav.rows
+    dispatch(mut s, .Edge(true))
+    s.status = info("Refreshing library…")
+    assert fit(mut s) && s.nav.rows < rows
+    assert s.nav.page.pos < s.nav.page.top + s.nav.rows
+    assert !fit(mut s)
+    s.status = Notice {}
+    assert fit(mut s) && s.nav.rows == rows
+}
+
+@tag("unit")
+test "blocked actions explain a running refresh" {
+    let s = demo_state()
+    s.demo = false
+    s.connection.loading = true
+    let id = s.lib.items[SONGS].children[0]
+    dispatch(mut s, .Like(id))
+    assert s.status.error && s.connection.pending.is_empty()
+    s.status = Notice {}
+    dispatch(mut s, .Forget)
+    assert s.status.error && s.connection.command == .None
+}

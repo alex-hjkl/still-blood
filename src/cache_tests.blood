@@ -1,0 +1,77 @@
+namespace still
+
+@tag("unit")
+test "missing and truncated artwork leave the image unset" {
+    assert decode_artwork(b"").is_none()
+    assert decode_artwork(b"GIF89a").is_none()
+}
+
+@tag("unit")
+test "cached metadata rebuilds the same index and rejects incomplete rows" {
+    let data = ""
+    cache_song(mut data, subsonic.SongSummary {
+        id: "42", title: "Test\nTitle", artist: .Some("A"), album_id: .Some("B"),
+        path: .Some("/Music/42.flac"), duration: .Some(50), starred: .Some("yes")
+    })
+    let .Some(lib) = cached_library(data) else { assert false; return }
+    assert lib.items[SONGS].children.len() == 1 && lib.real_paths
+    let id = lib.items[LIKED].children[0]
+    assert lib.items[id].title == "Test\nTitle" && lib.items[id].seconds == 50
+    assert cached_library("bad\n").is_none()
+    assert cached_library("truncated").is_none()
+}
+
+@tag("integration")
+test "remembered login publishes cached songs before background refresh" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+        let data = ""
+        cache_song(mut data, subsonic.SongSummary { id: "old", title: "Cached" })
+        private_write("/catalog", data)?
+        http.ClientStubCtrl.on_get("/rest/search3", 200u16, r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"song":[]}}}"#)
+        let api = client(Account { url: "https://music.example", user: "a", password: "p" })?
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let _ = jobs.send(.Scan { api: move api, cache: "/catalog", warm: true })
+        jobs.close()
+        worker(jobs, replies)
+        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+        let updates = std.sync.Channel.into_vec<Update>(move replies)
+        assert updates.len() == 2
+        let .Loaded { lib: first, cached: true } = updates[0] else { assert false; return }
+        assert first.items[SONGS].children.len() == 1
+        let .Loaded { lib: second, cached: false } = updates[1] else { assert false; return }
+        assert second.items[SONGS].children.is_empty()
+    }
+}
+
+@tag("unit")
+test "cover eviction spares visible artwork" {
+    let s = demo_state()
+    play_first(mut s)
+    let playing = current(s)
+    let chosen = selected(s)
+    s.lib.items[playing].cover = "playing"
+    if chosen != playing { s.lib.items[chosen].cover = "playing" }
+    let _ = s.art.covers.insert("playing", ui.ImageId.none())
+    assert stale_cover(s).is_empty()
+    let _ = s.art.covers.insert("old", ui.ImageId.none())
+    assert stale_cover(s) == "old"
+}
+
+@tag("integration")
+test "failed scan after one page preserves the last complete cache" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+        private_write("/catalog", "previous\n")?
+        http.ClientStubCtrl.on_get("/rest/search3", 200u16, r#"{"subsonic-response":{"status":"ok","searchResult3":{"song":{"id":"new","title":"New"}}}}"#)
+        let api = client(Account { url: "https://music.example", user: "a", password: "p" })?
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let _ = jobs.send(.Scan { api: move api, cache: "/catalog", warm: false })
+        jobs.close()
+        worker(jobs, replies)
+        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+        let updates = std.sync.Channel.into_vec<Update>(move replies)
+        assert updates.len() == 2 && updates[0] is .Progress(1) && updates[1] is .Failed(_)
+        assert read_cache("/catalog") == .Some("previous\n")
+    }
+}

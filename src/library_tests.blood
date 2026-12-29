@@ -1,0 +1,120 @@
+namespace still
+
+@tag("unit")
+test "demo catalog structure and sorting" {
+    let lib = demo_library()
+    assert lib.items[ARTISTS].children.len() == 23
+    assert lib.items[ALBUMS].children.len() > 23
+    assert lib.items[SONGS].children.len() > 200
+    assert lib.items[FOLDERS].children.len() == 1
+    assert !lib.items[LIKED].children.is_empty()
+    assert lib.real_paths
+
+    // Albums under an artist are sorted oldest first.
+    let artist = lib.items[ARTISTS].children[0]
+    let albums = lib.items[artist].children
+    assert albums.len() >= 3
+    for i in 1..albums.len() {
+        assert lib.items[albums[i - 1]].year <= lib.items[albums[i]].year
+    }
+
+    // Tracks under an album are sorted by disc and track number.
+    let album = albums[0]
+    let tracks = lib.items[album].children
+    assert tracks.len() >= 7
+    for i in 1..tracks.len() {
+        assert lib.items[tracks[i - 1]].number <= lib.items[tracks[i]].number
+    }
+}
+
+@tag("unit")
+test "library indexing deduplicates and builds folder hierarchy" {
+    let lib = library()
+    add_song(mut lib, subsonic.SongSummary {
+        id: "s1", title: "Zeta", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/Sub/02-zeta.flac"), disc_number: .Some(1), track: .Some(2),
+        year: .Some(2020), duration: .Some(180), suffix: .Some("FLAC"), bit_rate: .Some(950)
+    })
+    add_song(mut lib, subsonic.SongSummary {
+        id: "s1", title: "Duplicate", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/Sub/02-zeta.flac"), track: .Some(2), year: .Some(2020), duration: .Some(180)
+    })
+    add_song(mut lib, subsonic.SongSummary {
+        id: "s2", title: "Alpha", artist: .Some("Artist A"), album: .Some("Album X"),
+        path: .Some("/Library/02-alpha.flac"), disc_number: .Some(1), track: .Some(1),
+        year: .Some(2020), duration: .Some(210), starred: .Some("2026-01-01T00:00:00Z")
+    })
+    add_song(mut lib, subsonic.SongSummary {
+        id: "s3", title: "Zzz First File", artist: .Some("Artist B"), album: .Some("Album Y"),
+        path: .Some("/Library/01-first.flac"), disc_number: .Some(1), track: .Some(1),
+        year: .Some(2021), duration: .Some(190)
+    })
+    add_song(mut lib, subsonic.SongSummary {
+        id: "v1", title: "Video", is_video: true
+    })
+    finish(mut lib)
+
+    assert lib.real_paths
+    assert lib.items[SONGS].children.len() == 3
+    assert lib.items[LIKED].children.len() == 1
+    let album = lib.items[ALBUMS].children[0]
+    assert lib.items[lib.items[album].children[0]].id == "s2"
+    assert lib.items[lib.items[album].children[1]].id == "s1"
+
+    // Folders come before tracks, and tracks inside a folder sort by disk filename.
+    let root_folder = lib.items[FOLDERS].children[0]
+    assert lib.items[root_folder].title == "Library"
+    assert lib.items[root_folder].children.len() == 3
+    assert lib.items[lib.items[root_folder].children[0]].kind == .Folder
+    assert lib.items[lib.items[root_folder].children[1]].id == "s3"
+    assert lib.items[lib.items[root_folder].children[2]].id == "s2"
+    assert file_name(lib.items[lib.items[root_folder].children[1]].path) == "01-first.flac"
+
+    let all: Vec<u64> = []
+    collect(lib, root_folder, mut all)
+    assert all.len() == 3
+
+    // Relative (fake) paths disable the folder tree until Report Real Path is enabled.
+    let fake = library()
+    add_song(mut fake, subsonic.SongSummary {
+        id: "f1", title: "Fake", path: .Some("Artist/Album/01.flac")
+    })
+    finish(mut fake)
+    assert !fake.real_paths
+    assert fake.items[FOLDERS].children.is_empty()
+}
+
+@tag("unit")
+test "mixed server paths preserve usable folders" {
+    let lib = library()
+    add_song(mut lib, subsonic.SongSummary { id: "1", path: .Some("/Music/A.flac") })
+    add_song(mut lib, subsonic.SongSummary { id: "2", path: .Some("音楽/B.flac") })
+    finish(mut lib)
+    assert lib.real_paths && lib.items[FOLDERS].children.len() == 1
+    assert lib.items[SONGS].children.len() == 2
+}
+
+@tag("unit")
+test "fuzzy search matches subsequences and ranks relevance" {
+    let lib = demo_library()
+    search(mut lib, "blu hr")
+    assert !lib.items[SEARCH].children.is_empty()
+    let has_blue_hour = for id in lib.items[SEARCH].children {
+        if lib.items[id].title == "Blue Hour" { break true }
+    } else { false }
+    assert has_blue_hour
+
+    search(mut lib, "aer blu")
+    assert !lib.items[SEARCH].children.is_empty()
+    assert lib.items[lib.items[SEARCH].children[0]].title == "Aerial Blue"
+}
+
+@tag("unit")
+test "search matches artist and title in any order" {
+    let lib = demo_library()
+    for query in ["fenn blue hour", "blue hour fenn"] {
+        search(mut lib, query)
+        let first = lib.items[SEARCH].children[0]
+        assert lib.items[first].title == "Blue Hour" && lib.items[first].artist == "Fenn"
+    }
+}

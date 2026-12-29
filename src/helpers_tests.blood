@@ -1,0 +1,31 @@
+namespace still
+
+fn demo_state() -> State {
+    State { demo: true, connection: Connection { connected: true }, lib: demo_library(), nav: Navigation { rows: 10 }, play: Playback { rng: std.rand.seeded(42) } }
+}
+
+fn dispatch(mut s: State, move msg: Msg) {
+    let _ = on(mut s, move msg, ui.Cmds.new<Msg>())
+}
+
+fn play_first(mut s: State) {
+    for _ in 0..3 { dispatch(mut s, .Open(false)) }
+}
+
+fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, id: ui.Id, across: f32) {
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(node) = w.a11y.node(id) else { assert false; return }
+    let x = node.bounds.x + node.bounds.w * across
+    let y = node.bounds.y + node.bounds.h * 0.5
+    // Accessibility bounds are relative to the emitted parent.
+    let parent = node.parent
+    while true {
+        let .Some(outer) = w.a11y.node(parent) else { break }
+        x += outer.bounds.x
+        y += outer.bounds.y
+        if outer.parent == parent { break }
+        parent = outer.parent
+    }
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+}

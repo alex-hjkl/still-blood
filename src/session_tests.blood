@@ -1,0 +1,74 @@
+namespace still
+
+@tag("unit")
+test "session snapshot and restore" {
+    let s = demo_state()
+    dispatch(mut s, .Section(0))
+    dispatch(mut s, .Step(1))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Open(false))
+    dispatch(mut s, .Open(false))
+    s.play.elapsed = 42.5
+    let saved = snapshot(s)
+    let encoded = std.json.encode(saved)
+    let decoded = std.json.decode<Session>(encoded) catch { std.json.Bad { .. } => Session {} }
+
+    let s2 = demo_state()
+    restore(mut s2, decoded)
+    assert s2.prefs.section == 0
+    assert s2.nav.page.id == s.nav.page.id
+    assert current(s2) == current(s)
+    assert s2.play.elapsed == 42.5
+    assert s2.play.order.len() == s.play.order.len()
+
+    let a = Account { url: "https://one.example", user: "alice" }
+    let b = Account { url: "https://two.example", user: "alice" }
+    assert session_file(a) != session_file(b)
+}
+
+@tag("integration")
+test "vault saves, loads and clears credentials via CredentialHost" {
+    provide { ui.desktop.CredentialHost.Memory } {
+        assert vault_load() is .None
+        assert vault_clear()
+        assert vault_save("{\"url\":\"https://music.example\",\"user\":\"u\",\"password\":\"p\"}")
+        assert vault_load() == .Some("{\"url\":\"https://music.example\",\"user\":\"u\",\"password\":\"p\"}")
+        assert vault_clear()
+        assert vault_load() is .None
+    }
+}
+
+@tag("integration")
+test "periodic session checkpoint uses an isolated clock and filesystem" {
+    let env = std.sys.EnvMap.from([("HOME", "/test")])?
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Fixed(move env) } {
+        let s = demo_state()
+        s.demo = false
+        section(mut s, SONGS)
+        open_item(mut s, false)
+        s.play.elapsed = 17.0
+        let mark = Checkpoint { last: std.sys.Clock.now() }
+        let name = session_file(s.connection.login)
+        checkpoint(mut mark, s)?
+        assert read_file(name).is_none()
+        std.sys.Clock.Test.advance(std.time.millis(30000))
+        checkpoint(mut mark, s)?
+        let .Some(raw) = read_file(name) else { assert false; return }
+        let saved = std.json.decode<Session>(raw)?
+        assert saved.elapsed == 17.0 && saved.queue.len() == s.play.queue.len()
+    }
+}
+
+@tag("unit")
+test "restore rejects substituted tracks but preserves shuffled duplicates" {
+    let s = demo_state()
+    let saved = Session { queue: ["0", "1", "0"], order: ["1", "0", "0"] }
+    restore(mut s, saved)
+    assert s.play.order[0] == s.play.queue[1]
+    saved.order = ["0", "1", "1"]
+    restore(mut s, saved)
+    assert s.play.order == s.play.queue
+    saved.order = ["0", "1", "2"]
+    restore(mut s, saved)
+    assert s.play.order == s.play.queue
+}
