@@ -117,18 +117,11 @@ release-check: ci sanitize
 # Push a clean main commit and a version tag. CI builds the draft.
 [confirm]
 [group('release')]
-release version: release-check
-    #!/usr/bin/env bash
-    set -euo pipefail
-    [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-    [[ "$(git branch --show-current)" == main && -z "$(git status --porcelain)" ]] || {
-        echo "Release requires a clean main branch" >&2
-        exit 1
-    }
-    tag="v$1"
-    if git show-ref --verify --quiet "refs/tags/$tag" || [[ -n "$(git ls-remote origin "refs/tags/$tag")" ]]; then
-        echo "Tag $tag already exists" >&2
-        exit 1
-    fi
-    git push --atomic origin HEAD:refs/heads/main "HEAD:refs/tags/$tag"
-    git fetch origin "refs/tags/$tag:refs/tags/$tag"
+release version:
+    bash scripts/release.sh ci "$1"
+
+# Build, verify and upload a local macOS archive to a new GitHub draft.
+[confirm]
+[group('release')]
+release-local version:
+    bash scripts/release.sh local "$1"

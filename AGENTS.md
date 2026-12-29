@@ -15,4 +15,5 @@ Run `just ci` for both test modes and the ad hoc signed app.
   build must pass with the committed Git pins. After publishing libraries use
   `just update-libs` and review the manifest, lock and README together.
 - `just release-check` is local. `just release VERSION` pushes main and a tag.
-  Publish only when requested. Verify the downloaded CI bundle before publishing.
+  `just release-local VERSION` also pushes and uploads a locally built draft.
+  Publish only when requested. Verify the downloaded bundle before publishing.

@@ -72,6 +72,21 @@ After publishing library changes, run `just update-libs` with GitHub CLI access.
 It resolves the latest releases to commits, checks and tests a staging copy,
 then updates package.blood, package.lock and README.md. Review and commit the diff.
 
-Run `just release-check` for local verification. On a clean main branch,
-`just release X.Y.Z` runs the checks and pushes main and the new tag together.
-The tag workflow creates a draft. Try its downloaded app before publishing it.
+Run `just release-check` to test and build without pushing. For a new release,
+choose one command on a clean main branch. Both push main and the new tag
+atomically. A Linux job detects the tag and skips the duplicate branch build.
+
+- `just release X.Y.Z` lets GitHub Actions build and upload the tagged app.
+- `just release-local X.Y.Z` requires an Apple Silicon Mac and an authenticated
+  GitHub CLI. It runs the checks, builds the ad hoc signed app and verifies the
+  extracted ZIP's signature, architecture and version before pushing. Its
+  annotated tag tells Actions to skip the hosted build. The command uploads
+  `build/StillBlood-vX.Y.Z-macos-arm64.zip` to a GitHub draft.
+
+If the local upload fails after the push, keep the tag. Run
+`gh release create vX.Y.Z build/StillBlood-vX.Y.Z-macos-arm64.zip --draft --verify-tag --generate-notes`
+if no draft exists, or `gh release upload vX.Y.Z build/StillBlood-vX.Y.Z-macos-arm64.zip`
+to attach the missing archive to an existing draft.
+
+For either route, download the draft archive and try the app before publishing.
+The target Mac needs libmpv as described in the README.
