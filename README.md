@@ -58,6 +58,32 @@ The script writes the app to `build/StillBlood.app` and the bare executable to `
 
 On first launch (outside `--demo`), enter your Navidrome URL, username, and password. Enable **Remember connection in Keychain** to store credentials securely in the macOS Keychain, or use **Disconnect & forget** in the sidebar to clear saved credentials, the account’s session and its library cache.
 
+## Development
+
+Install [just](https://just.systems) and Python 3 for the development commands.
+On macOS run `brew install just pkgconf` if needed. Run `just setup` with Blood
+and libmpv installed. `just` lists the available commands.
+
+| Command | What it does |
+| --- | --- |
+| `just dev` | Run the development build with normal account storage |
+| `just demo` | Browse the synthetic library without a server |
+| `just mock` | Start an ephemeral loopback server and connect using dummy credentials, memory Keychain and silent playback. Closing the app stops the server |
+| `just check` | Run Blood type, ownership and lint checks |
+| `just test --tag playback` | Select a test group. Other groups are unit, network and integration |
+| `just test --failed` | Rerun failed Blood tests |
+| `just bench` | Measure indexing, queue restore and search |
+| `just ci` | Check pins, lint, test in both modes and build the app |
+
+### Working on all three projects
+
+Place `still-blood`, `blood-mpv` and `blood-subsonic` under the same parent.
+Run `just test-local` or `just dev-local --demo`. Each invocation copies the app
+and current library sources into a temporary Blood workspace. Its app uses
+`.Path` dependencies, so saved edits work before committing. Rerun after edits.
+Only the app tests run here. Run each library's own tests in its checkout.
+The temporary workspace is removed on exit. Normal builds use the pinned commits.
+
 ## Keyboard Controls
 
 Letter shortcuts and the previous/next keys also work at their usual physical positions on the Russian keyboard layout. While editing search or login fields, unmodified letters enter text.
@@ -116,7 +142,7 @@ StillBlood checks playback progress every 30 seconds and saves changed sessions.
 - [`src/session.blood`](src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
 - [`src/cache.blood`](src/cache.blood) — Local library metadata cache for remembered connections.
 - [`src/vault.blood`](src/vault.blood) — Secure credential storage via Blood's `ui.desktop.CredentialHost` (macOS Keychain).
-- [`src/still_tests.blood`](src/still_tests.blood) — Unit and `libmpv` integration tests.
+- Tests live in `src/*_tests.blood` beside each domain. Shared fixtures are in [helpers_tests.blood](src/helpers_tests.blood).
 - [`src/bench_tests.blood`](src/bench_tests.blood) — Synthetic large-library benchmarks.
 - [`tests/server.py`](tests/server.py) — Local loopback Subsonic fixture for end-to-end streaming, cover art, and favorite verification.
 
@@ -143,12 +169,13 @@ python3 tests/server.py
 
 ## Releasing
 
-Push a version tag. CI runs every check, builds the app and attaches it to a draft release, which you publish on GitHub after trying the download.
+After publishing library changes, run `just update-libs` with GitHub CLI access.
+It resolves the latest releases to commits, checks and tests a staging copy,
+then updates package.blood, package.lock and README.md. Review and commit the diff.
 
-```sh
-git tag v0.2.0
-git push origin v0.2.0
-```
+Run `just release-check` for local verification. On a clean main branch,
+`just release X.Y.Z` runs the checks and pushes main and the new tag together.
+The tag workflow creates a draft. Try its downloaded app before publishing it.
 
 ## License
 
