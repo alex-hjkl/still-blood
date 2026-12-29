@@ -6,9 +6,47 @@ pub fn main() -> u8 {
         mpv.Native, std.tasks.PoolTasks, http.DnsLookup,
         http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true })
     } {
-        if std.sys.Env.arg(0) == .Some("--mock") {
-            provide { ui.desktop.CredentialHost.Memory, std.Log.Null } { return run_app() }
+        let arg = std.sys.Env.arg(0) ?? ""
+        if arg == "--help" || arg == "--version" || arg == "--diagnostics" {
+            return report(arg)
         }
+        if arg == "--mock" {
+            let mode: MockMode = match std.sys.Env.arg(1) ?? "normal" {
+                "normal" => .Normal
+                "slow" => .Slow
+                "large" => .Large
+                "errors" => .Errors
+                "offline" => .Offline
+                _ => return usage_error()
+            }
+            if std.sys.Env.arg(2).is_some() { return usage_error() }
+            provide { ui.desktop.CredentialHost.Memory, std.Log.Null } {
+                let ready = std.sync.Channel.new<http.ServerHandle>(1u64)
+                defer {
+                    let drained = std.sync.Channel.into_vec<http.ServerHandle>(move ready)
+                    for h in move drained { h.release() }
+                }
+                return scope {
+                    let task = fork { run_mock_server(ready, mode) }
+                    let handle = ready.recv() catch {
+                        std.sync.ChannelClosed => {
+                            let _ = std.tasks.Task.join(move task)
+                            std.sys.Stdio.eprintln("Could not start the loopback server")
+                            return 2u8
+                        }
+                    }
+                    let code = run_app(handle.port().to_u64())
+                    handle.shutdown()
+                    handle.release()
+                    let _ = std.tasks.Task.join(move task)
+                    code
+                }
+            }
+        }
+        if arg == "--demo" {
+            provide { std.Log.Null } { return run_app() }
+        }
+        if !arg.is_empty() && arg != "--silent" && !arg.starts_with("-psn_") { return usage_error() }
         let path = log_path()
         if !path.is_empty() {
             let ran: Option<u8> = try {
@@ -22,13 +60,16 @@ pub fn main() -> u8 {
     }
 }
 
-fn run_app() -> u8
+fn run_app(port: u64 = 0) -> u8
     needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Random, ui.WindowHost, ui.desktop.CredentialHost, mpv.Native, std.tasks.Tasks, http.Client, std.Log } {
     let demo = std.sys.Env.arg(0) == .Some("--demo")
     let s = State { demo, connection: Connection { connected: demo }, play: Playback { rng: std.rand.seeded(std.sys.Clock.now()) } }
-    if std.sys.Env.arg(0) == .Some("--mock") {
-        let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") catch { std.Malformed { .. } | std.Overflow { .. } => return 2u8 }
-        if port == 0 || port > 65535 { return 2 }
+    if demo && std.sys.Env.arg(1).is_some() {
+        if std.sys.Env.arg(1) != .Some("--songs") || std.sys.Env.arg(3).is_some() { return usage_error() }
+        let count = std.num.parse_u64(std.sys.Env.arg(2) ?? "") catch { std.Malformed | std.Overflow => return usage_error() }
+        if count == 0 || count > 100000 { return usage_error() }
+        s.lib = synthetic(count)
+    } else if port != 0 {
         s.connection.login = Account { url: "http://127.0.0.1:$port", user: "demo", password: "demo" }
         s.connection.command = .Connect
     } else { initialize(mut s) }

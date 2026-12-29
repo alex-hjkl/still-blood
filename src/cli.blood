@@ -1,0 +1,52 @@
+namespace still
+
+const USAGE: str = "StillBlood [--demo [--songs 1..100000] | --mock [normal|slow|offline|large|errors] | --silent | --version | --diagnostics | --help]"
+
+fn usage_error() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}
+
+priv fn build_info() -> str needs { std.sys.Process, std.sys.Fs } {
+    let path = std.sys.Process.self_path() catch { std.sys.IoError => return "Still Blood dev" }
+    let dir = std.path.parent(path) catch { NotFound => return "Still Blood dev" }
+    let info = if dir.ends_with("/Contents/MacOS") { "$dir/../Resources/build.txt" } else { "$path.version" }
+    read_cache(info) ?? "Still Blood dev"
+}
+
+priv fn storage_summary() -> str needs { std.sys.Env, std.sys.Fs } {
+    let dir = directory()
+    if dir.is_empty() { return "Storage unavailable" }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError => return "No readable storage" }
+    let bytes = 0u64
+    let queues = 0u64
+    for entry in entries {
+        if entry.name.starts_with("library-v1-") && entry.name.ends_with(".jsonl") {
+            let stat = std.sys.Fs.stat("$dir/${entry.name}") catch { std.sys.IoError => continue }
+            bytes += stat.len
+        }
+        if entry.name.starts_with("queue-") && entry.name.ends_with(".json") { queues += 1 }
+    }
+    "Library cache $bytes bytes\nSaved queues $queues"
+}
+
+fn report(arg: str) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, mpv.Native } {
+    let out = USAGE
+    if arg != "--help" {
+        let info = build_info()
+        out = info.split("\n")[0].clone()
+        if arg == "--diagnostics" {
+            out = info.trim()
+            let platform = if std.os.target() is .MacOs { "macOS" } else { "${std.os.target()}" }
+            out.push("\nPlatform $platform\n${storage_summary()}")
+            let version = try {
+                let player = mpv.Player.open(audio_output: .Some("null"))?
+                defer mpv.Player.close(move player)
+                player.property("mpv-version")? ?? "unknown"
+            } catch { _ => { std.sys.Stdio.eprintln("mpv probe failed"); "unavailable" } }
+            out.push("\nPlayer $version")
+        }
+    }
+    std.sys.Stdio.write_out("$out\n") catch { std.sys.IoError => return 1u8 }
+    0
+}

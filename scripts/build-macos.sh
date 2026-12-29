@@ -24,6 +24,12 @@ bundle="build/StillBlood.app"
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp build/StillBlood "$bundle/Contents/MacOS/StillBlood"
+{
+    echo "Still Blood ${STILL_BLOOD_VERSION:-dev}"
+    blood version
+    python3 scripts/versions.py check
+} > build/StillBlood.version
+cp build/StillBlood.version "$bundle/Contents/Resources/build.txt"
 cp assets/app-icon/still-blood.icns "$bundle/Contents/Resources/StillBlood.icns"
 cp assets/app-icon/still-blood.png "$bundle/Contents/Resources/still-blood.png"
 

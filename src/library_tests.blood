@@ -118,3 +118,12 @@ test "search matches artist and title in any order" {
         assert lib.items[first].title == "Blue Hour" && lib.items[first].artist == "Fenn"
     }
 }
+
+@tag("unit")
+test "sized demo keeps a partial final album and playable durations" {
+    let lib = synthetic(101)
+    assert lib.items[SONGS].children.len() == 101
+    assert lib.items[ARTISTS].children.len() == 2
+    assert lib.items[ALBUMS].children.len() == 11
+    for id in lib.items[SONGS].children { assert lib.items[id].seconds > 0 }
+}
