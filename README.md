@@ -38,7 +38,7 @@ The app is not notarized, so macOS blocks the first launch. Open **System Settin
 - [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
 - `libmpv` (`brew install mpv`) and Python 3 for the bundle build
 
-The manifest and lockfile pin exact Git revisions of blood-mpv 0.4.0 and blood-subsonic 0.5.0. No sibling checkouts are required.
+The manifest and lockfile pin exact Git revisions of blood-mpv 0.4.1 and blood-subsonic 0.5.1. No sibling checkouts are required.
 
 ## Build and Run
 

@@ -11,9 +11,9 @@ Package {
  Dep { name: "ui.doc", source: .Blood }
  Dep { name: "ui.tokens", source: .Blood }
  Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
- Dep { name: "mpv", source: .Git { url: "https://github.com/alex-hjkl/blood-mpv.git", rev: "522c147c218fb6f7165c8de6c9edd7fc072a2313" }, allow_ffi: true }
+ Dep { name: "mpv", source: .Git { url: "https://github.com/alex-hjkl/blood-mpv.git", rev: "eae70e6b298a3b0b132b9f8bfbcfd1dc95d0af98" }, allow_ffi: true }
  Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
- Dep { name: "subsonic", source: .Git { url: "https://github.com/alex-hjkl/blood-subsonic.git", rev: "f15450aaea7139448fe96d4f5c95e3418d43ba61" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+ Dep { name: "subsonic", source: .Git { url: "https://github.com/alex-hjkl/blood-subsonic.git", rev: "20a0e696502aac4c2adcec9228ca08e7263cc410" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
  ]
  grants: [
  Grant { via: ["http", "schedule"], caps: [.Clock] }
