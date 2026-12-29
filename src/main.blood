@@ -6,6 +6,9 @@ pub fn main() -> u8 {
         mpv.Native, std.tasks.PoolTasks, http.DnsLookup,
         http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true })
     } {
+        if std.sys.Env.arg(0) == .Some("--mock") {
+            provide { ui.desktop.CredentialHost.Memory, std.Log.Null } { return run_app() }
+        }
         let path = log_path()
         if !path.is_empty() {
             let ran: Option<u8> = try {
@@ -23,7 +26,12 @@ fn run_app() -> u8
     needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Random, ui.WindowHost, ui.desktop.CredentialHost, mpv.Native, std.tasks.Tasks, http.Client, std.Log } {
     let demo = std.sys.Env.arg(0) == .Some("--demo")
     let s = State { demo, connection: Connection { connected: demo }, play: Playback { rng: std.rand.seeded(std.sys.Clock.now()) } }
-    initialize(mut s)
+    if std.sys.Env.arg(0) == .Some("--mock") {
+        let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") catch { std.Malformed { .. } | std.Overflow { .. } => return 2u8 }
+        if port == 0 || port > 65535 { return 2 }
+        s.connection.login = Account { url: "http://127.0.0.1:$port", user: "demo", password: "demo" }
+        s.connection.command = .Connect
+    } else { initialize(mut s) }
     with_workers(mut s) { mut s, queues => window(mut s, queues) }
 }
 
@@ -38,7 +46,7 @@ fn window(mut s: State, queues: Queues) -> u8
     let events = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let text = ui.OutlineText {}
     let config = mpv.Config { paused: true, network_timeout_seconds: 15 }
-    if s.demo || std.sys.Env.arg(0) == .Some("--silent") { config.audio_output = .Some("null") }
+    if s.demo || std.sys.Env.arg(0) == .Some("--silent") || std.sys.Env.arg(0) == .Some("--mock") { config.audio_output = .Some("null") }
     let player = mpv.Player.open(config) catch {
         err => {
             let detail = "$err"

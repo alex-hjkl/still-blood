@@ -3,6 +3,9 @@ import base64
 import io
 import json
 import wave
+import subprocess
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -65,4 +68,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 14533), Handler).serve_forever()
+    if sys.argv[1:] == ["--app"]:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                sys.exit(subprocess.call(["blood", "run", "--dev", "--", "--mock", str(server.server_port)]))
+            except KeyboardInterrupt:
+                sys.exit(130)
+            finally:
+                server.shutdown()
+    else:
+        ThreadingHTTPServer(("127.0.0.1", 14533), Handler).serve_forever()

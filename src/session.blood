@@ -11,6 +11,7 @@ struct Session {
 }
 
 fn directory() -> str needs { std.sys.Env } {
+    if std.sys.Env.arg(0) == .Some("--mock") { return "" }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return "" }
     if std.os.target() is .MacOs { "$home/Library/Application Support/Still Blood" }
