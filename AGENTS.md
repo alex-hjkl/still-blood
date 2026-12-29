@@ -11,7 +11,7 @@ Run `just ci` for both test modes and the ad hoc signed app.
   with `just mock` or the in-memory credential host.
 - Keep native resources scoped. Release uploaded images when evicted and close
   the player once. Exercise teardown and stale events after playback changes.
-- Use `just test-local` for working copies of sibling libraries. The ordinary
+- Use `just local test` for working copies of sibling libraries. The ordinary
   build must pass with the committed Git pins. After publishing libraries use
   `just update-libs` and review the manifest, lock and README together.
 - `just release-check` is local. `just release VERSION` pushes main and a tag.

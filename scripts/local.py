@@ -1,5 +1,6 @@
 """Run Still against working copies, without editing any of the three checkouts."""
 from pathlib import Path
+import json
 import re
 import shutil
 import subprocess
@@ -9,14 +10,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def workspace(tmp):
+def workspace(tmp, libraries):
     app = tmp / "still"
     app.mkdir()
     shutil.copytree(ROOT / "src", app / "src")
     manifest = (ROOT / "package.blood").read_text()
     pin = re.search(r'toolchain: "[^"]+"', manifest)[0]
     manifest, grants = manifest.replace(pin, "").split("grants:", 1)
-    for name in ("mpv", "subsonic"):
+    for name in libraries:
         source = ROOT.parent / f"blood-{name}"
         if not (source / "package.blood").exists():
             sys.exit(f"Missing sibling checkout: {source}")
@@ -35,21 +36,29 @@ def workspace(tmp):
         if count != 1:
             sys.exit(f"Expected one pinned {name} dependency")
     (app / "package.blood").write_text(manifest.rstrip() + "\n}\n")
+    members = json.dumps(["still", *libraries])
     (tmp / "workspace.blood").write_text(
-        'Workspace { members: ["still", "mpv", "subsonic"]\n ' + pin + '\n grants:' + grants)
+        'Workspace { members: ' + members + '\n ' + pin + '\n grants:' + grants)
 
+
+args = sys.argv[1:]
+if not args or args[0] not in ("dev", "test", "mpv", "subsonic"):
+    sys.exit("Usage: just local [dev|test] [mpv|subsonic] [arguments...]")
+action = args.pop(0) if args[0] in ("dev", "test") else "dev"
+libs = [args.pop(0)] if args and args[0] in ("mpv", "subsonic") else ["mpv", "subsonic"]
+print(f"Local libraries: {', '.join(libs)}", flush=True)
 
 with tempfile.TemporaryDirectory(prefix="still-workspace-") as directory:
     tmp = Path(directory)
-    workspace(tmp)
+    workspace(tmp, libs)
     subprocess.run(["blood", "pkg", "lock"], cwd=tmp, check=True)
-    if sys.argv[1] == "test":
+    if action == "test":
         subprocess.run(["blood", "check"], cwd=tmp, check=True)
-        args = ["blood", "test", "--timeout", "30", *sys.argv[2:]]
+        args = ["blood", "test", "--timeout", "30", *args]
         cwd = tmp
     else:
         binary = tmp / "StillBlood"
         subprocess.run(["blood", "build", "--dev", "still.main", "-o", binary], cwd=tmp, check=True)
-        args = [binary, *sys.argv[2:]]
+        args = [binary, *args]
         cwd = ROOT
     sys.exit(subprocess.call(args, cwd=cwd))

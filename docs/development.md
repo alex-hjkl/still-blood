@@ -1,0 +1,77 @@
+# Developing Still Blood
+
+[Build prerequisites](../README.md#build-prerequisites) · [Code map](#architecture) · [Release](#releasing)
+
+Install Python 3 and `just` (`brew install just pkgconf` on macOS). Run
+`just setup` from the checkout. Only Still Blood is required for everyday work.
+Run `just` for the command list.
+
+## Choose a data source
+
+| Command | Data and side effects |
+| --- | --- |
+| `just dev` | Normal credentials, saved sessions and audio |
+| `just demo` | Built-in catalog, simulated playback, no account |
+| `just demo 100000` | Exact track count from 1 to 100000, same generator as the benchmarks |
+| `just mock` | Five tracks served in short pages, silent WAV playback, range requests, favorites and cover art |
+| `just mock slow` | Delay each HTTP request by 600 ms |
+| `just mock offline` | Close the loopback listener before connecting |
+| `just mock errors` | Return HTTP 503 |
+| `just mock large` | Serve 100000 songs in pages of 500 |
+
+Mock sessions use a random loopback port, dummy credentials and a memory-only
+credential store. They bypass saved sessions. Closing the app ends the server.
+For a quick playback check, start a track, seek, toggle its heart and refresh.
+
+## Working with local libraries
+
+| Command | Sources |
+| --- | --- |
+| `just local dev --demo` | Both siblings |
+| `just local mpv --demo` | Only ../blood-mpv, pinned Subsonic |
+| `just local subsonic --mock` | Only ../blood-subsonic, pinned mpv |
+| `just local test` | App tests against both siblings |
+| `just local test mpv --tag playback` | Playback tests against local mpv |
+
+Each command takes a fresh snapshot of saved files and builds a temporary
+Blood workspace with `.Path` dependencies. Rerun after edits. The original
+manifests and locks stay intact. Run library tests in their own checkouts.
+
+## Checks and upgrades
+
+Use `just check` and `just test`. Filter with `--tag unit`, `--tag integration`,
+`--tag playback` or `--tag network`. Rerun failures with `blood test --failed`.
+`just ci` checks the pinned build in both test modes and signs a local bundle.
+`just bench` measures indexing, queue restore and search at 10k, 50k and 100k.
+
+`just upgrade-blood X.Y.Z` installs the requested compiler, then runs
+`blood pkg update` and previews `blood rewrite` in a temporary copy. It leaves the global default, package and lock intact. Review
+the migration notes, update the compiler pin and setup action together, run
+`blood pkg update` and repeat the checks before committing.
+
+## Architecture
+
+- [`src/main.blood`](../src/main.blood) — Application entry point, background worker supervision, native window event loop, and `libmpv` lifecycle.
+- [`src/library.blood`](../src/library.blood) — Flat indexed library graph (`Artists`, `Albums`, `Songs`, `Folders`, `Liked songs`, `Search`), deterministic sorting, search, and demo catalog generator.
+- [`src/state.blood`](../src/state.blood) — Pure application state, selection/scroll window math, queue/shuffle management, and track liking.
+- [`src/input.blood`](../src/input.blood) — Keyboard shortcut bindings and message reducer (`on`).
+- [`src/view.blood`](../src/view.blood) & [`src/shell.blood`](../src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
+- [`src/server.blood`](../src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Late cover and favorite responses are scoped to their login session. Quitting waits up to two seconds for a pending favorite and cancels everything else.
+- [`src/runtime.blood`](../src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
+- [`src/audio.blood`](../src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
+- [`src/session.blood`](../src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
+- [`src/cache.blood`](../src/cache.blood) — Local library metadata cache for remembered connections.
+- [`src/vault.blood`](../src/vault.blood) — Secure credential storage via Blood's `ui.desktop.CredentialHost` (macOS Keychain).
+- Tests live in `src/*_tests.blood` beside each domain. Shared fixtures are in [helpers_tests.blood](../src/helpers_tests.blood).
+- [`src/bench_tests.blood`](../src/bench_tests.blood) — Synthetic large-library benchmarks.
+- [`src/mock.blood`](../src/mock.blood) — Local loopback Subsonic fixture for end-to-end streaming, cover art, and favorite verification.
+
+## Releasing
+
+After publishing library changes, run `just update-libs` with GitHub CLI access.
+It resolves the latest releases to commits, checks and tests a staging copy,
+then updates package.blood, package.lock and README.md. Review and commit the diff.
+
+Run `just release-check` for local verification. On a clean main branch,
+`just release X.Y.Z` runs the checks and pushes main and the new tag together.
+The tag workflow creates a draft. Try its downloaded app before publishing it.
