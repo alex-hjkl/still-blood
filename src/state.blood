@@ -64,7 +64,7 @@ struct Connection {
     session: u64 = 0
     api: Option<subsonic.Client> = .None
     password_rev: u64 = 0
-    password_selection: ui.FieldSelection = ui.FieldSelection {}
+    password_selection: ui.doc.Selection = ui.doc.Selection {}
     login: Account = Account {}
     warm: bool = false
     remember: bool = false

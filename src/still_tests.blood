@@ -207,13 +207,13 @@ test "password masking and edit" {
     assert masked("secret") == "••••••"
     let s = State {}
     s.connection.login.password = "aé🍎b"
-    password_edit(mut s, ui.FieldChange { operation: .Backspace, selection: ui.FieldSelection { anchor: 6, caret: 6 } })
+    password_edit(mut s, ui.FieldChange { operation: .Backspace, selection: ui.doc.Selection { anchor: 6, caret: 6 } })
     assert s.connection.login.password == "a🍎b"
     password_edit(mut s, ui.FieldChange { operation: .ForwardDelete, selection: s.connection.password_selection })
     assert s.connection.login.password == "ab"
     password_edit(mut s, ui.FieldChange { operation: .Paste, selection: s.connection.password_selection, text: "•é" })
     assert s.connection.login.password == "a•éb"
-    password_edit(mut s, ui.FieldChange { operation: .Cut, selection: ui.FieldSelection { anchor: 9, caret: 3 } })
+    password_edit(mut s, ui.FieldChange { operation: .Cut, selection: ui.doc.Selection { anchor: 9, caret: 3 } })
     assert s.connection.login.password == "ab"
 }
 
@@ -336,6 +336,11 @@ priv layer LoopbackSubsonic: http.Exchange {
             _ => .Reply(http.Response.text(404u16, "not found"))
         }
     }
+}
+
+test "missing and truncated artwork leave the image unset" {
+    assert decode_artwork(b"").is_none()
+    assert decode_artwork(b"GIF89a").is_none()
 }
 
 test "worker scans library, likes track and decodes cover art over loopback" {

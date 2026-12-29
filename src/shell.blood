@@ -124,7 +124,7 @@ fn password_edit(mut s: State, move change: ui.FieldChange) {
     change.selection.anchor = password_offset(field.value, change.selection.anchor)
     change.selection.caret = password_offset(field.value, change.selection.caret)
     let _ = field.apply_change(change)
-    s.connection.password_selection = ui.FieldSelection {
+    s.connection.password_selection = ui.doc.Selection {
         anchor: std.text.char_count(field.value[0..field.selection.anchor]) * "•".len(),
         caret: std.text.char_count(field.value[0..field.selection.caret]) * "•".len()
     }

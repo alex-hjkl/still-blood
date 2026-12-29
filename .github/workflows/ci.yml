@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.25
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.26
       - name: Install libmpv
         run: brew install mpv
       - name: Verify Blood toolchain

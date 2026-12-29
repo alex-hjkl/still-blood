@@ -132,9 +132,7 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             .Cover(c, session, id) => {
                 let bitmap: Option<image.Image> = try {
                     let body = c.fetch_cover_art(id, .Some(240))?
-                    try { .Some(image.decode(body.data, image.Caps { max_pixels: 1048576 })?) } catch {
-                        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .None
-                    }
+                    decode_artwork(body.data)
                 } catch {
                     err => {
                         let detail = "$err"
