@@ -36,7 +36,7 @@ test "remote transport uses the current occurrence, preserves shuffle and stops 
     assert !s.play.muted && s.prefs.volume == 42
     system_command(mut s, .Like)
     system_command(mut s, .Like)
-    assert s.lib.items[current(s)].liked && !media_status(s).like
+    assert s.lib.items[current(s)].liked && !media_status(s, Deck {}).like
     system_command(mut s, .Stop)
     assert !s.play.playing && s.play.command == .Stop && s.play.order == order
 }
@@ -50,7 +50,7 @@ test "Now Playing only exposes display metadata and publishes discontinuities wi
     s.lib.items[id].artist = "bad\0text"
     s.lib.items[id].seconds = 0
     s.play.elapsed = 1.25
-    let status = media_status(s)
+    let status = media_status(s, Deck {})
     let state = media_state(s, status, "")
     state.validate()?
     assert state.position_us == 1250000 && state.playback == .Playing
@@ -59,9 +59,9 @@ test "Now Playing only exposes display metadata and publishes discontinuities wi
     assert !needs_publication(last, status, 5.2, 4000000000)
     assert needs_publication(last, status, 1.25, 4000000000)
     system_command(mut s, .Toggle)
-    assert needs_publication(last, media_status(s), 1.25, 0)
+    assert needs_publication(last, media_status(s, Deck {}), 1.25, 0)
     s.play.cursor = s.play.order.len() - 1
-    assert !media_status(s).next
+    assert !media_status(s, Deck {}).next
     ended(mut s)
     assert !s.play.playing && s.play.elapsed == 0.0
 }
@@ -86,4 +86,19 @@ test "system artwork is private, reused for the same cover and removed on replac
         assert system_artwork(mut art, s).is_empty()
         assert !std.sys.Fs.exists(old)?
     }
+}
+
+@tag("unit")
+test "native duration, seeking availability and buffering follow the current stream" {
+    let s = demo_state()
+    play_first(mut s)
+    let deck = Deck { loaded: true, seekable: true, duration: 7.25 }
+    s.play.elapsed = 8.0
+    let snap = media_state(s, media_status(s, deck), "")
+    snap.validate()?
+    assert snap.position_us == 7250000 && snap.actions.seek
+    assert snap.track is .Some(t) && t.duration_us == 7250000
+    deck.buffering = true
+    assert !media_status(s, deck).playing && s.play.playing
+    assert !media_status(s, Deck {}).seekable
 }

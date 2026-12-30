@@ -100,6 +100,9 @@ fn window(mut s: State, queues: Queues) -> u8
     player.observe_playback(1, .Position) catch {
         _ => { std.sys.Stdio.eprintln("Unable to observe playback position"); return 3 }
     }
+    player.observe_playback(2, .Buffering) catch {
+        _ => std.Log.warn("Unable to observe playback buffering", [])
+    }
     let session = SystemPlayer.Idle
     let last = Publication {}
     let transport = Transport {}
@@ -124,7 +127,7 @@ fn window(mut s: State, queues: Queues) -> u8
                 true
             }
         }
-        session = system_step(mut s, move session, mut last, transport.mode, seeked, std.sys.Clock.now())
+        session = system_step(mut s, move session, mut last, transport, seeked && s.play.command == .None, std.sys.Clock.now())
         if changed || last.received { w.invalidate() }
         checkpoint(mut mark, s) catch { std.sys.IoError => std.Log.warn("playback checkpoint failed", []) }
         if light != s.prefs.light {

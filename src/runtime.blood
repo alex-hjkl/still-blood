@@ -257,7 +257,9 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
     }
     if event == .Ended { t.mode = .Empty; ended(mut s); return true }
     if event == .Advanced {
+        let playing = s.play.playing
         ended(mut s)
+        s.play.playing = playing
         s.play.command = .None
         s.play.prepare = true
     }
@@ -267,8 +269,14 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
     }
     let desired = if s.play.playing { PlayerMode.Playing } else { PlayerMode.Paused }
     if t.mode != desired { player.set_paused(!s.play.playing)?; t.mode = desired }
-    if s.play.command == .Seek { player.seek_to(s.play.elapsed)?; t.deck.position = .None; s.play.command = .None; t.last = now }
-    else if tick && s.play.playing {
+    if s.play.command == .Seek {
+        if !t.deck.loaded { return event != .Idle }
+        player.seek_to(s.play.elapsed)?
+        t.deck.position = .None
+        s.play.command = .None
+        t.last = now
+    }
+    else if (tick && s.play.playing) || (desired == .Paused && t.deck.position.is_some()) {
         let .Some(pos) = t.deck.position else { return event != .Idle }
         s.play.elapsed = std.num.max(0.0, pos)
         t.deck.position = .None

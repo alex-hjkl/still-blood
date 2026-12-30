@@ -89,3 +89,41 @@ test "seeking works without a known duration" {
     dispatch(mut s, .Seek(-100.0))
     assert s.play.elapsed == 0.0
 }
+
+@tag("playback")
+test "rapid replacement ignores old failures, waits for loading and clears native state on failure" {
+    provide { std.sys.Host, mpv.Native } {
+        let p = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") })?
+        defer mpv.Player.close(move p)
+        p.observe_playback(1, .Position)?
+        p.observe_playback(2, .Buffering)?
+        let t = Transport { mode: .Paused }
+        let missing = "/dev/null/still-missing.wav"
+        audio_load(mut t.deck, mut p, missing, "", 0.0, false)?
+        for _ in 0..4 {
+            audio_load(mut t.deck, mut p, "av://lavfi:anullsrc=d=10", "", 0.0, true)?
+            assert !t.deck.loaded && !t.deck.seekable && t.deck.position.is_none()
+        }
+        let s = demo_state()
+        play_first(mut s)
+        s.demo = false
+        s.play.command = .None
+        s.play.prepare = false
+        system_command(mut s, .Pause)
+        system_command(mut s, .Position(2000000))
+        for _ in 0..200 {
+            let _ = playback(mut s, mut t, mut p, std.sys.Clock.now())?
+            if t.deck.loaded { break }
+            assert s.play.command == .Seek
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert t.deck.loaded && s.play.command == .None && p.paused()?
+        audio_load(mut t.deck, mut p, missing, "", 0.0, false)?
+        for _ in 0..200 {
+            let _ = playback(mut s, mut t, mut p, std.sys.Clock.now())?
+            if t.mode == .Empty { break }
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        assert t.mode == .Empty && !s.play.playing && s.status.error
+    }
+}

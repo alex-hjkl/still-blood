@@ -18,6 +18,8 @@ struct MediaStatus {
     volume: i64
     next: bool
     like: bool
+    seekable: bool
+    duration: f64
     artwork: bool
 }
 
@@ -30,13 +32,15 @@ struct Publication {
     retry: u64 = 0
 }
 
-fn media_status(s: State) -> MediaStatus {
+fn media_status(s: State, deck: Deck) -> MediaStatus {
     let item = s.lib.items[current(s)]
     MediaStatus {
-        generation: s.play.generation, playing: s.play.playing, shuffle: s.prefs.shuffle,
+        generation: s.play.generation, playing: s.play.playing && !deck.buffering, shuffle: s.prefs.shuffle,
         volume: if s.play.muted { 0 } else { s.prefs.volume },
         next: s.play.cursor + 1 < s.play.order.len(),
         like: !item.liked && !s.connection.loading && s.connection.pending.is_empty(),
+        seekable: deck.seekable,
+        duration: if deck.duration > 0.0 { deck.duration } else { item.seconds.to_f64() },
         artwork: s.art.thumbnails.contains(item.cover)
     }
 }
@@ -49,7 +53,7 @@ fn media_text(value: str) -> str {
 
 fn media_state(s: State, status: MediaStatus, move artwork: str) -> media.State {
     let song = s.lib.items[current(s)]
-    let duration = if song.seconds <= 9007199254 { song.seconds.to_i64() * 1000000 } else { 0 }
+    let duration = if status.duration <= 9007199254.0 { (status.duration * 1000000.0).to_i64() } else { 0 }
     let limit = if duration == 0 { 9007199254740991i64 } else { duration }
     media.State {
         track: .Some(media.Track {
@@ -58,7 +62,7 @@ fn media_state(s: State, status: MediaStatus, move artwork: str) -> media.State 
         }),
         playback: if status.playing { .Playing } else { .Paused },
         position_us: std.num.clamp(s.play.elapsed * 1000000.0, 0.0, limit.to_f64()).to_i64(),
-        actions: media.Actions { previous: true, next: status.next, seek: true, shuffle: true,
+        actions: media.Actions { previous: true, next: status.next, seek: status.seekable, shuffle: true,
             volume: true, like: status.like },
         volume: status.volume.to_f64() / 100.0, shuffle: status.shuffle
     }
@@ -71,21 +75,21 @@ fn needs_publication(last: Publication, status: MediaStatus, elapsed: f64, now: 
     (expected - elapsed).abs() >= 1.0
 }
 
-fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, mode: PlayerMode,
+fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, transport: Transport,
     seeked: bool, now: u64) -> SystemPlayer
     needs { media.Native, std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Fs, std.Log } {
     last.received = false
-    if mode == .Empty || current(s) == 0 || !s.connection.connected {
+    if transport.mode == .Empty || current(s) == 0 || !s.connection.connected {
         close_system(move session)
         clear_artwork(mut last.art)
         last = Publication {}
         return .Idle
     }
-    let status = media_status(s)
+    let status = media_status(s, transport.deck)
     let publish = seeked || needs_publication(last, status, s.play.elapsed, now)
     let controls = match move session {
         .Idle => {
-            if now < last.retry || !status.playing { return .Idle }
+            if !transport.deck.loaded || now < last.retry || !status.playing { return .Idle }
             media.open(media.Config { id: "still_blood", identity: "Still Blood" }, media_state(s, status, system_artwork(mut last.art, s))) catch {
                 _ => {
                     std.Log.warn("System media controls unavailable", [])

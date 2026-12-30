@@ -1,13 +1,17 @@
 namespace still
 
-@derive(Copy)
 struct Deck {
+    started: bool = false
+    loaded: bool = false
+    seekable: bool = false
+    buffering: bool = false
+    duration: f64 = 0.0
     position: Option<f64> = .None
     queue: mpv.RollingQueue = mpv.RollingQueue.new()
 }
 
 fn audio_load(mut d: Deck, mut p: mpv.Player, url: str, next: str, start: f64, paused: bool) needs { mpv.Native } fails { mpv.Error } {
-    d.position = .None
+    d = Deck {}
     p.set_paused(true)?
     let opts = mpv.LoadOptions { start: if start > 0.0 { .Some(start) } else { .None } }
     d.queue.load(p, url, opts)?
@@ -25,11 +29,24 @@ enum PlaybackEvent { Idle, Advanced, Ended, Failed }
 fn audio_poll(mut d: Deck, mut p: mpv.Player, wait_ms: u32) -> PlaybackEvent needs { mpv.Native } fails { mpv.Error } {
     loop {
         let .Some(event) = p.wait(wait_ms) else { return .Idle }
-        if event is .Value { token: 1, result: .Ok(.Real(seconds)) } { d.position = .Some(seconds) }
+        // FileLoaded and property observations carry no entry ID. Ignore the tail of
+        // a replaced file until RollingQueue recognizes our own StartFile.
+        if d.started {
+            match event {
+                .FileLoaded => {
+                    d.loaded = true
+                    d.seekable = p.seekable() catch { mpv.Error.NativeFailure { .. } => false, _ => ? }
+                    d.duration = p.duration()? ?? 0.0
+                }
+                .Value { token: 1, result: .Ok(.Real(seconds)) } if d.loaded => d.position = .Some(seconds)
+                .Value { token: 2, result: .Ok(.Flag(value)) } => d.buffering = value
+                _ => {}
+            }
+        }
         match d.queue.handle(event) {
             .Unchanged => continue
-            .Started => d.position = .None
-            .Advanced => { d.position = .None; return .Advanced }
+            .Started => d = Deck { started: true, queue: d.queue }
+            .Advanced => { d = Deck { queue: d.queue }; return .Advanced }
             .Ended => { d.position = .None; return .Ended }
             .Failed => { d.position = .None; p.stop()?; return .Failed }
         }
