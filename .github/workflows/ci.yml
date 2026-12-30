@@ -34,6 +34,8 @@ jobs:
               echo "The version tag handles this commit."
               build=false
             fi
+            # Checkout replaces an annotated tag with its commit. Restore it to read the message.
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then git fetch --force origin "$GITHUB_REF:$GITHUB_REF"; fi
             if [[ "$GITHUB_REF" == refs/tags/v* && "$(git tag -l --format='%(objecttype) %(contents:subject)' "$GITHUB_REF_NAME")" == "tag Local Still release $GITHUB_REF_NAME" ]]; then
               echo "The local release command handles this tag."
               build=false
