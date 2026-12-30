@@ -143,4 +143,57 @@ test "refresh updates metadata without invalidating the track and paused skips d
     assert s.play.generation != before.generation
     dispatch(mut s, .Skip(-1))
     assert !s.play.playing && s.play.cursor == 0
+    let last = s.play.generation
+    let reduced = library()
+    add_song(mut reduced, subsonic.SongSummary { id: "other", title: "Other" })
+    finish(mut reduced)
+    let kept = snapshot(s)
+    install_library(mut s, move reduced, kept)
+    assert s.play.generation != last && s.play.command == .Stop
+}
+
+@tag("unit")
+test "interleaved system, player and refresh events keep identity, pause and timeline consistent" (seed: u64) {
+    let s = demo_state()
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let rng = std.rand.seeded(seed)
+    for _ in 0..250u64 {
+        let song = s.lib.items[current(s)].id.clone()
+        let generation = s.play.generation
+        let playing = s.play.playing
+        let pick = rng.below(16)
+        let target = rng.below(400000000).to_i64()
+        match pick {
+            0 => system_command(mut s, .Play)
+            1 => system_command(mut s, .Pause)
+            2 => system_command(mut s, .Toggle)
+            3 => system_command(mut s, .Stop)
+            4 => system_command(mut s, .Next)
+            5 => system_command(mut s, .Previous)
+            6 => system_command(mut s, .Position(target))
+            7 => system_command(mut s, .Seek(target - 200000000))
+            8 => system_command(mut s, .Shuffle(target % 2 == 0))
+            9 => dispatch(mut s, .Skip(1))
+            10 => dispatch(mut s, .Shuffle)
+            11 => dispatch(mut s, .Scrub(0.7))
+            12 => dispatch(mut s, .Play)
+            // The player consumed the command, or the track finished by itself.
+            13 => s.play.command = .None
+            14 => ended(mut s)
+            _ => {
+                let saved = snapshot(s)
+                install_library(mut s, demo_library(), saved)
+                assert s.play.generation == generation && s.play.playing == playing
+            }
+        }
+        assert s.lib.items[current(s)].id == song || s.play.generation != generation
+        if s.play.generation != generation {
+            assert s.play.elapsed == 0.0 && s.play.command == .Load && s.play.playing == playing
+        }
+        let status = media_status(s, Deck { seekable: true, buffering: target % 3 == 0 })
+        let state = media.State { track: .Some(media_track(s, status)) }
+        update_snapshot(mut state, status, s.play.elapsed)
+        state.validate()?
+    }
 }

@@ -165,6 +165,7 @@ fn install_library(mut s: State, move lib: Library, saved: Session) {
         adjust(mut s, s.nav.page.pos.to_i64())
     }
     if current(s) == 0 || s.lib.items[current(s)].id != saved.current {
+        s.play.generation += 1
         s.play.playing = false
         s.play.command = .Stop
         s.play.duration = 0.0

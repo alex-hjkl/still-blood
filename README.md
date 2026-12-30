@@ -29,8 +29,8 @@ Pausing keeps the session available for resume. Stop, end of queue, playback fai
 sign-out and quit release it. macOS decides which player receives hardware commands
 and which controls appear. If the system service is unavailable, the app keeps playing.
 
-Play, pause, skip and previous follow the player bar. Previous restarts the
-current track after three seconds. Seekable tracks support scrubbing and interval
+Play, pause, skip and previous follow the player bar. Skipping while paused stays
+paused. Previous restarts the current track after three seconds. Seekable tracks support scrubbing and interval
 skips. Shuffle and Like work where the system offers them. Like adds a favorite
 and never removes one.
 
