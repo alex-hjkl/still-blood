@@ -57,7 +57,7 @@ test "worker scans library, likes track and decodes cover art over loopback" {
                 _ => assert false
             }
 
-            let _ = requests.send(.Stop)
+            requests.close()
             let _ = std.tasks.Task.join(move w_task)
             handle.shutdown()
             let _ = std.tasks.Task.join(move srv_task)

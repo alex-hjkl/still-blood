@@ -23,7 +23,7 @@ test "cached metadata rebuilds the same index and rejects incomplete rows" {
 
 @tag("integration")
 test "remembered login publishes cached songs before background refresh" {
-    provide { std.sys.MemFs, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
         let data = ""
         cache_song(mut data, subsonic.SongSummary { id: "old", title: "Cached" })
         private_write("/catalog", data)?
@@ -60,7 +60,7 @@ test "cover eviction spares visible artwork" {
 
 @tag("integration")
 test "failed scan after one page preserves the last complete cache" {
-    provide { std.sys.MemFs, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
         private_write("/catalog", "previous\n")?
         http.ClientStubCtrl.on_get("/rest/search3", 200u16, r#"{"subsonic-response":{"status":"ok","searchResult3":{"song":{"id":"new","title":"New"}}}}"#)
         let api = client(Account { url: "https://music.example", user: "a", password: "p" })?
@@ -73,5 +73,33 @@ test "failed scan after one page preserves the last complete cache" {
         let updates = std.sync.Channel.into_vec<Update>(move replies)
         assert updates.len() == 2 && updates[0] is .Progress(1) && updates[1] is .Failed(_)
         assert read_cache("/catalog") == .Some("previous\n")
+    }
+}
+
+@tag("integration")
+test "scans retry a brief outage without obeying a long Retry-After, likes are sent once" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Fixed, http.Client.Stub(.empty()), std.Log.Null } {
+        let headers = http.ClientHeaders.new()
+        headers.append("Retry-After", "30")?
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 503, headers: move headers }))
+        let api = client(Account { url: "https://music.example", user: "a", password: "p" })?
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let replies = std.sync.Channel.unbounded<Update>()
+        let started = std.sys.Clock.now()
+        let _ = jobs.send(.Scan { api: api.clone(), cache: "", warm: false })
+        jobs.close()
+        worker(jobs, replies)
+        assert http.ClientStubCtrl.request_count() == 3
+        assert std.sys.Clock.now() - started <= std.time.seconds(1).ns.to_u64()
+        let _ = std.sync.Channel.into_vec<Job>(move jobs)
+
+        let likes = std.sync.Channel.unbounded<Job>()
+        let _ = likes.send(.Like { session: 0, api: move api, id: "a", value: true })
+        likes.close()
+        worker(likes, replies)
+        assert http.ClientStubCtrl.request_count() == 4
+        let _ = std.sync.Channel.into_vec<Job>(move likes)
+        let updates = std.sync.Channel.into_vec<Update>(move replies)
+        assert updates.len() == 2 && updates[0] is .Failed(_) && updates[1] is .Liked { ok: false, .. }
     }
 }

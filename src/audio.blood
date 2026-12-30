@@ -16,7 +16,7 @@ fn audio_load(mut d: Deck, mut p: mpv.Player, url: str, next: str, start: f64, p
 }
 
 fn audio_next(mut d: Deck, mut p: mpv.Player, next: str) needs { mpv.Native } fails { mpv.Error } {
-    d.queue.prepare(p, if next.is_empty() { .None } else { .Some(next.clone()) })?
+    if next.is_empty() { d.queue.clear_next(p)? } else { d.queue.prepare_next(p, next)? }
 }
 
 @derive(Copy, Eq)

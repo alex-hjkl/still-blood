@@ -11,7 +11,6 @@ enum Job {
     Scan { api: subsonic.Client, cache: str, warm: bool }
     Cover(subsonic.Client, u64, str)
     Like { session: u64, api: subsonic.Client, id: str, value: bool }
-    Stop
 }
 
 enum Update {
@@ -126,12 +125,20 @@ fn scan_pages(client: subsonic.Client, replies: std.sync.Channel<Update>, reques
     .Some(move lib)
 }
 
+/// Retry page requests through brief outages. Quitting cannot interrupt a wait, so waits stay
+/// short and ignore Retry-After. The deadline keeps a silent server within one request's limit.
+fn scan_retry() -> http.RetryConfig {
+    http.RetryConfig.backoff(http.BackoffOptions {
+        attempts: 3, base_ms: 200, max_delay_ms: 400, deadline_ms: .Some(60_000),
+        jitter: false, respect_retry_after: false
+    })
+}
+
 fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
-    needs { http.Client, std.sys.Random, std.Log, std.sys.Fs } {
+    needs { http.Client, std.sys.Random, std.sys.Clock, std.Log, std.sys.Fs } {
     loop {
         let job = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
         match move job {
-            .Stop => return
             .Scan { api, cache, warm } => {
                 if warm && !cache.is_empty() && read_cache(cache) is .Some(data) {
                     if cached_library(data) is .Some(lib) {
@@ -139,7 +146,8 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                     }
                 }
                 let result: Option<Update> = try {
-                    match scan(api, cache, replies, requests)? {
+                    let found = provide { http.Client.Retry(scan_retry()) } { scan(api, cache, replies, requests)? }
+                    match move found {
                         .Some(lib) => .Some(Update.Loaded { lib: move lib, cached: false })
                         .None => .None
                     }
@@ -154,7 +162,7 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
             }
             .Cover(c, session, id) => {
                 let bitmap: Option<image.Image> = try {
-                    let body = c.with_max_response_bytes(4_194_304)?.fetch_cover_art(id, .Some(240))?
+                    let body = c.cover_art(id, subsonic.CoverOptions { size: .Some(240), max_bytes: .Some(4_194_304) })?
                     decode_artwork(body.data)
                 } catch {
                     err => {
