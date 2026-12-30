@@ -47,11 +47,14 @@ Use `just check` and `just test`. Filter with `--tag unit`, `--tag integration`,
 `just upgrade-blood X.Y.Z` installs the requested compiler, then runs
 `blood pkg update` and previews `blood rewrite` in a temporary copy. It leaves the global default, package and lock intact. Review
 the migration notes, update the compiler pin and setup action together, run
-`blood pkg update` and repeat the checks before committing.
+`blood pkg update` and repeat the checks before committing. When the AWS-LC
+archive changes, refresh `assets/licenses` from the `licenses` directory of the
+downloaded archive in Blood's package cache.
 
 ## Architecture
 
 - [`src/main.blood`](../src/main.blood) — Application entry point, background worker supervision, native window event loop, and `libmpv` lifecycle.
+- TLS is chosen once in `main`: `tls.awslc` serves library requests, while tests use `tls.Disabled` so that an accidental HTTPS call fails. Streaming uses libmpv's own TLS.
 - [`src/library.blood`](../src/library.blood) — Flat indexed library graph (`Artists`, `Albums`, `Songs`, `Folders`, `Liked songs`, `Search`), deterministic sorting, search, and demo catalog generator.
 - [`src/state.blood`](../src/state.blood) — Pure application state, selection/scroll window math, queue/shuffle management, and track liking.
 - [`src/input.blood`](../src/input.blood) — Keyboard shortcut bindings and message reducer (`on`).

@@ -15,7 +15,7 @@ test "worker scans library, likes track and decodes cover art over loopback" {
                 run_mock_server(ready, .Fixture)
             }
             let w_task = fork {
-                provide { std.Log.Null, http.DnsLookup, http.Client.Reactor(http.ClientReactorConfig {
+                provide { std.Log.Null, http.DnsLookup, tls.Disabled, http.Client.Reactor(http.ClientReactorConfig {
                     allow_private_ips: true, allow_http: true
                 }) } { worker(requests, replies) }
             }
@@ -69,7 +69,7 @@ test "worker scans library, likes track and decodes cover art over loopback" {
 
 @tag("network")
 test "quitting does not wait for a silent server" {
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, std.Log.Null,
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled, std.Log.Null,
         http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true }) } {
         // Accept the scan request and never answer it.
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 4 })?

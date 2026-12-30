@@ -1,7 +1,7 @@
 Package {
  name: "still"
  entry: "still.main"
- toolchain: "0.0.26"
+ toolchain: "0.0.28"
  caps: [.Env, .Stdio, .Clock, .Fs, .Net, .Process, .Random, .Scheduler]
  deps: [
  Dep { name: "fuzzy", source: .Blood }
@@ -13,11 +13,12 @@ Package {
  Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
  Dep { name: "mpv", source: .Git { url: "https://github.com/alex-hjkl/blood-mpv.git", rev: "eae70e6b298a3b0b132b9f8bfbcfd1dc95d0af98" }, allow_ffi: true }
  Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+ Dep { name: "tls", source: .Blood, caps: [.Fs] }
+ Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] }
  Dep { name: "subsonic", source: .Git { url: "https://github.com/alex-hjkl/blood-subsonic.git", rev: "20a0e696502aac4c2adcec9228ca08e7263cc410" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
  ]
  grants: [
- Grant { via: ["http", "schedule"], caps: [.Clock] }
- Grant { via: ["http", "tls"], caps: [.Fs] }
- Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+ Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+ Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
  ]
 }

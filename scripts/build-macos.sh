@@ -32,6 +32,8 @@ cp build/StillBlood "$bundle/Contents/MacOS/StillBlood"
 cp build/StillBlood.version "$bundle/Contents/Resources/build.txt"
 cp assets/app-icon/still-blood.icns "$bundle/Contents/Resources/StillBlood.icns"
 cp assets/app-icon/still-blood.png "$bundle/Contents/Resources/still-blood.png"
+# The executable links AWS-LC statically, so its notices ship with the app.
+cp -R assets/licenses "$bundle/Contents/Resources/licenses"
 
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

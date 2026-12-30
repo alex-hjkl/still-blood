@@ -35,8 +35,9 @@ The app is not notarized, so macOS blocks the first launch. Open **System Settin
 ## Build Prerequisites
 
 - macOS on Apple Silicon with the Xcode Command Line Tools (`xcode-select --install`)
-- [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
+- [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
 - `libmpv` (`brew install mpv`) and Python 3 for the bundle build
+- Network access on the first build. Blood downloads the packages and a checksummed AWS-LC archive, which is linked statically for library requests over HTTPS
 
 The manifest and lockfile pin exact Git revisions of blood-mpv 0.4.1 and blood-subsonic 0.5.1. No sibling checkouts are required.
 
@@ -115,4 +116,4 @@ StillBlood checks playback progress every 30 seconds and saves changed sessions.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The app also contains AWS-LC under its [own license](assets/licenses/LICENSE.aws-lc).
