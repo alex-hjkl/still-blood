@@ -151,7 +151,7 @@ fn install_library(mut s: State, move lib: Library, saved: Session) {
     let results = trail(s, true)
     let depth = s.nav.parents.len()
     let top = s.nav.page.top
-    s.play.generation += 1
+    s.play.revision += 1
     s.lib = move lib
     restore(mut s, saved)
     if !query.is_empty() {
@@ -260,14 +260,13 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64, wa
     if event == .Failed {
         s.status = problem("Playback failed. Press Space to retry.")
         s.play.playing = false
+        s.play.command = .None
         t.mode = .Empty
         return true
     }
     if event == .Ended { t.mode = .Empty; ended(mut s); return true }
     if event == .Advanced {
-        let playing = s.play.playing
         ended(mut s)
-        s.play.playing = playing
         s.play.command = .None
         s.play.prepare = true
     }
@@ -279,6 +278,7 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64, wa
     if t.mode != desired { player.set_paused(!s.play.playing)?; t.mode = desired }
     if s.play.command == .Seek {
         if !t.deck.loaded { return event != .Idle || loaded != t.deck.loaded }
+        s.play.elapsed = clamp_position(s, s.play.elapsed)
         player.seek_to(s.play.elapsed)?
         t.deck.position = .None
         s.play.command = .None

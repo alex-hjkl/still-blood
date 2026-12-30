@@ -153,12 +153,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             else if !s.nav.help { open_item(mut s, false) }
         }
         .Skip(delta) => advance(mut s, delta)
-        .Shuffle => { s.prefs.shuffle = !s.prefs.shuffle; reorder(mut s, current(s)) }
+        .Shuffle => set_shuffle(mut s, !s.prefs.shuffle)
         .Like(id) => {
             let target = if id != 0 { id } else if current(s) != 0 || s.nav.help { current(s) } else { selected(s) }
             toggle_like(mut s, target)
         }
-        .Gain(n) => { s.play.muted = false; s.prefs.volume = n }
+        .Gain(n) => set_gain(mut s, n)
         .Reveal => {
             let id = current(s)
             if id != 0 {
@@ -175,7 +175,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 play_songs(mut s, move songs, first)
             }
         }
-        .Volume(delta) => { s.play.muted = false; s.prefs.volume = std.num.clamp(s.prefs.volume + delta, 0, 100) }
+        .Volume(delta) => set_gain(mut s, s.prefs.volume + delta)
         .Mute => s.play.muted = !s.play.muted
         .Seek(delta) => {
             if current(s) != 0 {
@@ -218,14 +218,8 @@ fn system_command(mut s: State, cmd: media.Command) {
         .Previous => advance(mut s, -1)
         .Seek(delta) => seek(mut s, s.play.elapsed + delta.to_f64() / 1000000.0)
         .Position(target) => seek(mut s, target.to_f64() / 1000000.0)
-        .Shuffle(value) => if value != s.prefs.shuffle {
-            s.prefs.shuffle = value
-            reorder(mut s, current(s))
-        }
-        .Volume(value) => {
-            s.play.muted = false
-            s.prefs.volume = (std.num.clamp(value, 0.0, 1.0) * 100.0 + 0.5).to_i64()
-        }
+        .Shuffle(value) => set_shuffle(mut s, value)
+        .Volume(value) => set_gain(mut s, (std.num.clamp(value, 0.0, 1.0) * 100.0 + 0.5).to_i64())
         .Like => if !s.lib.items[current(s)].liked { toggle_like(mut s, current(s)) }
         _ => {}
     }
@@ -234,4 +228,15 @@ fn system_command(mut s: State, cmd: media.Command) {
 fn set_playing(mut s: State, playing: bool) {
     s.play.playing = playing
     if playing && s.status.error { s.status = Notice {} }
+}
+
+fn set_shuffle(mut s: State, value: bool) {
+    if value == s.prefs.shuffle { return }
+    s.prefs.shuffle = value
+    reorder(mut s, current(s))
+}
+
+fn set_gain(mut s: State, volume: i64) {
+    s.play.muted = false
+    s.prefs.volume = std.num.clamp(volume, 0, 100)
 }

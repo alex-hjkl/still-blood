@@ -50,6 +50,7 @@ struct Navigation {
 
 struct Playback {
     generation: u64 = 0
+    revision: u64 = 0
     queue: Vec<u64> = []
     order: Vec<u64> = []
     cursor: u64 = 0
@@ -176,12 +177,12 @@ fn seek(mut s: State, seconds: f64) {
     if s.play.command != .Load { s.play.command = .Seek }
 }
 
-fn start(mut s: State) {
+fn start(mut s: State, playing: bool = true) {
     s.play.generation += 1
     s.play.duration = 0.0
     s.play.elapsed = 0.0
     s.play.scrub = .None
-    s.play.playing = true
+    s.play.playing = playing
     s.play.command = .Load
     s.status = Notice {}
 }
@@ -241,5 +242,5 @@ fn advance(mut s: State, delta: i64) {
     if delta < 0 && (s.play.elapsed > 3.0 || s.play.cursor == 0) { seek(mut s, 0.0); return }
     if delta > 0 && s.play.cursor + 1 >= s.play.order.len() { return }
     s.play.cursor = (s.play.cursor.to_i64() + delta).to_u64()
-    start(mut s)
+    start(mut s, s.play.playing)
 }

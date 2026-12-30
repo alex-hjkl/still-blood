@@ -12,6 +12,7 @@ fn close_system(move session: SystemPlayer) needs { media.Native, std.sys.Net, s
 
 @derive(Copy, Eq)
 struct MediaStatus {
+    revision: u64
     generation: u64
     playing: bool
     shuffle: bool
@@ -35,7 +36,7 @@ struct Publication {
 fn media_status(s: State, deck: Deck) -> MediaStatus {
     let item = s.lib.items[current(s)]
     MediaStatus {
-        generation: s.play.generation, playing: s.play.playing && !deck.buffering, shuffle: s.prefs.shuffle,
+        generation: s.play.generation, revision: s.play.revision, playing: s.play.playing && !deck.buffering, shuffle: s.prefs.shuffle,
         volume: if s.play.muted { 0 } else { s.prefs.volume },
         next: s.play.cursor + 1 < s.play.order.len(),
         like: !item.liked && !s.connection.loading && s.connection.pending.is_empty(),

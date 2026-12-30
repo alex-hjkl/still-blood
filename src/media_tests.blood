@@ -142,3 +142,24 @@ test "macOS session backs off when busy, resumes on playback and releases on sto
         std.sys.Stdio.eprintln("Verified native media session recovery and teardown")
     }
 }
+
+@tag("unit")
+test "refresh updates metadata without invalidating the track and paused skips discard seeks" {
+    let s = demo_state()
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let before = media_status(s, Deck {})
+    let saved = snapshot(s)
+    install_library(mut s, demo_library(), saved)
+    let after = media_status(s, Deck {})
+    assert before.generation == after.generation && before.revision != after.revision
+    system_command(mut s, .Pause)
+    s.play.command = .None
+    system_command(mut s, .Position(5000000))
+    assert s.play.command == .Seek
+    system_command(mut s, .Next)
+    assert !s.play.playing && s.play.command == .Load && s.play.elapsed == 0.0
+    assert s.play.generation != before.generation
+    dispatch(mut s, .Skip(-1))
+    assert !s.play.playing && s.play.cursor == 0
+}
