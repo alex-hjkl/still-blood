@@ -2,7 +2,7 @@ namespace still
 
 pub fn main() -> u8 {
     provide {
-        std.sys.Host, ui.WindowHost, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live,
+        std.sys.Host, std.os.Libc, media.Native, ui.WindowHost, ui.desktop.KeychainSys, ui.desktop.CredentialHost.Live,
         mpv.Native, std.tasks.PoolTasks, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live,
         http.Client.Reactor(http.ClientReactorConfig { allow_private_ips: true, allow_http: true })
     } {
@@ -61,7 +61,7 @@ pub fn main() -> u8 {
 }
 
 fn run_app(port: u64 = 0) -> u8
-    needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Random, ui.WindowHost, ui.desktop.CredentialHost, mpv.Native, std.tasks.Tasks, http.Client, std.Log } {
+    needs { media.Native, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Random, ui.WindowHost, ui.desktop.CredentialHost, mpv.Native, std.tasks.Tasks, http.Client, std.Log } {
     let demo = std.sys.Env.arg(0) == .Some("--demo")
     let s = State { demo, connection: Connection { connected: demo }, play: Playback { rng: std.rand.seeded(std.sys.Clock.now()) } }
     if demo && std.sys.Env.arg(1).is_some() {
@@ -77,7 +77,7 @@ fn run_app(port: u64 = 0) -> u8
 }
 
 fn window(mut s: State, queues: Queues) -> u8
-    needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, ui.desktop.CredentialHost, std.Log } {
+    needs { media.Native, std.os.Libc, std.sys.Net, std.sys.Poll, ui.WindowHost, std.sys.Clock, std.sys.Stdio, mpv.Native, std.sys.Random, std.sys.Fs, std.sys.Env, ui.desktop.CredentialHost, std.Log } {
     let sh = ui.Window.open(s.prefs.width, s.prefs.height, "StillBlood", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -100,11 +100,14 @@ fn window(mut s: State, queues: Queues) -> u8
     player.observe_playback(1, .Position) catch {
         _ => { std.sys.Stdio.eprintln("Unable to observe playback position"); return 3 }
     }
+    let session = SystemPlayer.Idle
+    let last = Publication {}
     let transport = Transport {}
     let mark = Checkpoint { last: std.sys.Clock.now() }
     let light = false
     loop {
         if synchronize(mut s, mut sh, queues) { w.invalidate() }
+        let seeked = s.play.command == .Seek
         let changed = try { playback(mut s, mut transport, mut player, std.sys.Clock.now())? } catch {
             _ => {
                 s.play.playing = false
@@ -121,7 +124,8 @@ fn window(mut s: State, queues: Queues) -> u8
                 true
             }
         }
-        if changed { w.invalidate() }
+        session = system_step(mut s, move session, mut last, transport.mode, seeked, std.sys.Clock.now())
+        if changed || last.received { w.invalidate() }
         checkpoint(mut mark, s) catch { std.sys.IoError => std.Log.warn("playback checkpoint failed", []) }
         if light != s.prefs.light {
             light = s.prefs.light
@@ -131,7 +135,7 @@ fn window(mut s: State, queues: Queues) -> u8
         let kind = w.step_host_with(s, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
         let slice = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 64)
-        if !sh.poll_inputs_with(50, mut slice, mut w, mut s, text, draw, on) { break }
+        if !sh.poll_inputs_with(if last.received { 0 } else { 50 }, mut slice, mut w, mut s, text, draw, on) { break }
         let width = w.draft.width()
         let height = w.draft.height()
         if width > 0.0 && height > 0.0 {
@@ -140,6 +144,7 @@ fn window(mut s: State, queues: Queues) -> u8
             s.prefs.height = height
         }
     }
+    close_system(move session)
     save(s) catch {
         err => {
             let detail = "$err"

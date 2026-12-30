@@ -1,0 +1,127 @@
+namespace still
+
+// Each queue occurrence gets a new identity, including replaying the same song.
+linear enum SystemPlayer { Idle, Live(media.Controls) }
+
+fn close_system(move session: SystemPlayer) needs { media.Native, std.sys.Net, std.sys.Poll } {
+    match move session {
+        .Live(c) => media.Controls.close(move c)
+        .Idle => {}
+    }
+}
+
+@derive(Copy, Eq)
+struct MediaStatus {
+    generation: u64
+    playing: bool
+    shuffle: bool
+    volume: i64
+    next: bool
+    like: bool
+    artwork: bool
+}
+
+@derive(Copy)
+struct Publication {
+    received: bool = false
+    status: Option<MediaStatus> = .None
+    at: u64 = 0
+    elapsed: f64 = 0.0
+    retry: u64 = 0
+}
+
+fn media_status(s: State) -> MediaStatus {
+    let item = s.lib.items[current(s)]
+    MediaStatus {
+        generation: s.play.generation, playing: s.play.playing, shuffle: s.prefs.shuffle,
+        volume: if s.play.muted { 0 } else { s.prefs.volume },
+        next: s.play.cursor + 1 < s.play.order.len(),
+        like: !item.liked && !s.connection.loading && s.connection.pending.is_empty(),
+        artwork: s.art.covers.contains(item.cover)
+    }
+}
+
+fn media_text(value: str) -> str {
+    if value.len() > 65535 { return "" }
+    for i in 0..value.len() { if value.byte(i) == 0 { return "" } }
+    value.clone()
+}
+
+fn media_state(s: State, status: MediaStatus, move artwork: str) -> media.State {
+    let song = s.lib.items[current(s)]
+    let duration = if song.seconds <= 9007199254 { song.seconds.to_i64() * 1000000 } else { 0 }
+    let limit = if duration == 0 { 9007199254740991i64 } else { duration }
+    media.State {
+        track: .Some(media.Track {
+            id: status.generation, title: media_text(song.title), artist: media_text(song.artist),
+            album: media_text(song.album), duration_us: duration, artwork_url: move artwork
+        }),
+        playback: if status.playing { .Playing } else { .Paused },
+        position_us: std.num.clamp(s.play.elapsed * 1000000.0, 0.0, limit.to_f64()).to_i64(),
+        actions: media.Actions { previous: true, next: status.next, seek: true, shuffle: true,
+            volume: true, like: status.like },
+        volume: status.volume.to_f64() / 100.0, shuffle: status.shuffle
+    }
+}
+
+fn needs_publication(last: Publication, status: MediaStatus, elapsed: f64, now: u64) -> bool {
+    if last.status != .Some(status) { return true }
+    if !status.playing { return elapsed != last.elapsed }
+    let expected = last.elapsed + (now - last.at).to_f64() / 1000000000.0
+    (expected - elapsed).abs() >= 1.0
+}
+
+fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, mode: PlayerMode,
+    seeked: bool, now: u64) -> SystemPlayer
+    needs { media.Native, std.os.Libc, std.sys.Env, std.sys.Net, std.sys.Clock, std.sys.Poll, std.Log } {
+    last.received = false
+    if mode == .Empty || current(s) == 0 || !s.connection.connected {
+        close_system(move session)
+        last = Publication {}
+        return .Idle
+    }
+    let status = media_status(s)
+    let publish = seeked || needs_publication(last, status, s.play.elapsed, now)
+    let controls = match move session {
+        .Idle => {
+            if now < last.retry || !status.playing { return .Idle }
+            media.open(media.Config { id: "still_blood", identity: "Still Blood" }, media_state(s, status, "")) catch {
+                _ => {
+                    std.Log.warn("System media controls unavailable", [])
+                    last = media_retry(now)
+                    return .Idle
+                }
+            }
+        }
+        .Live(c) => {
+            if publish {
+                c.publish(media_state(s, status, ""), if seeked { .Seeked } else { .Normal }) catch {
+                    _ => {
+                        std.Log.warn("System media publication failed", [])
+                        media.Controls.close(move c)
+                        last = media_retry(now)
+                        return .Idle
+                    }
+                }
+            }
+            move c
+        }
+    }
+    if publish { last = Publication { status: .Some(status), at: now, elapsed: s.play.elapsed } }
+    // Publish before each poll so the backend can discard requests for replaced tracks.
+    let request = controls.poll() catch {
+        media.Error.Overflow => .None
+        _ => {
+            std.Log.warn("System media polling failed", [])
+            media.Controls.close(move controls)
+            last = media_retry(now)
+            return .Idle
+        }
+    }
+    if request is .Some(cmd) { last.received = true; system_command(mut s, cmd) }
+    .Live(move controls)
+}
+
+fn media_retry(now: u64) -> Publication {
+    Publication { retry: now + std.time.seconds(30).ns.to_u64() }
+}

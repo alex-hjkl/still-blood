@@ -148,6 +148,7 @@ fn install_library(mut s: State, move lib: Library, saved: Session) {
     let results = trail(s, true)
     let depth = s.nav.parents.len()
     let top = s.nav.page.top
+    s.play.generation += 1
     s.lib = move lib
     restore(mut s, saved)
     if !query.is_empty() {

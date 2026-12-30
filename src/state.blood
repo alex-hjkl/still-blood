@@ -48,6 +48,7 @@ struct Navigation {
 }
 
 struct Playback {
+    generation: u64 = 0
     queue: Vec<u64> = []
     order: Vec<u64> = []
     cursor: u64 = 0
@@ -170,6 +171,7 @@ fn seek(mut s: State, seconds: f64) {
 }
 
 fn start(mut s: State) {
+    s.play.generation += 1
     s.play.elapsed = 0.0
     s.play.scrub = .None
     s.play.playing = true

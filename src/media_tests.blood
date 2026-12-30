@@ -1,0 +1,67 @@
+namespace still
+
+@tag("unit")
+test "remote transport uses the current occurrence, preserves shuffle and stops without losing the queue" {
+    let s = demo_state()
+    system_command(mut s, .Play)
+    assert current(s) == 0
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let id = current(s)
+    let generation = s.play.generation
+    system_command(mut s, .Pause)
+    system_command(mut s, .Pause)
+    assert !s.play.playing
+    system_command(mut s, .Play)
+    system_command(mut s, .Play)
+    assert s.play.playing
+    system_command(mut s, .Position(5678901))
+    assert s.play.elapsed == 5.678901
+    system_command(mut s, .Previous)
+    assert current(s) == id && s.play.elapsed == 0.0
+    system_command(mut s, .Seek(std.i64.MAX))
+    assert s.play.elapsed == s.lib.items[id].seconds.to_f64()
+    system_command(mut s, .Seek(std.i64.MIN))
+    assert s.play.elapsed == 0.0
+    system_command(mut s, .Shuffle(true))
+    let order = s.play.order.clone()
+    system_command(mut s, .Shuffle(true))
+    assert s.play.order == order && current(s) == id && s.play.generation == generation
+    for _ in 0..2 { system_command(mut s, .Next) }
+    assert s.play.cursor == 2 && s.play.generation == generation + 2
+    system_command(mut s, .Previous)
+    assert s.play.cursor == 1
+    s.play.muted = true
+    system_command(mut s, .Volume(0.42))
+    assert !s.play.muted && s.prefs.volume == 42
+    system_command(mut s, .Like)
+    system_command(mut s, .Like)
+    assert s.lib.items[current(s)].liked && !media_status(s).like
+    system_command(mut s, .Stop)
+    assert !s.play.playing && s.play.command == .Stop && s.play.order == order
+}
+
+@tag("unit")
+test "Now Playing only exposes display metadata and publishes discontinuities without streaming ticks" {
+    let s = demo_state()
+    section(mut s, SONGS)
+    open_item(mut s, false)
+    let id = current(s)
+    s.lib.items[id].artist = "bad\0text"
+    s.lib.items[id].seconds = 0
+    s.play.elapsed = 1.25
+    let status = media_status(s)
+    let state = media_state(s, status, "")
+    state.validate()?
+    assert state.position_us == 1250000 && state.playback == .Playing
+    assert state.track is .Some(t) && t.url == "" && t.artist == "" && t.title == s.lib.items[id].title
+    let last = Publication { status: .Some(status), elapsed: 1.25 }
+    assert !needs_publication(last, status, 5.2, 4000000000)
+    assert needs_publication(last, status, 1.25, 4000000000)
+    system_command(mut s, .Toggle)
+    assert needs_publication(last, media_status(s), 1.25, 0)
+    s.play.cursor = s.play.order.len() - 1
+    assert !media_status(s).next
+    ended(mut s)
+    assert !s.play.playing && s.play.elapsed == 0.0
+}

@@ -148,8 +148,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Refresh => if !s.demo && !s.connection.loading && s.connection.command == .None && s.connection.pending.is_empty() { s.connection.command = .Connect }
         .Play => {
             if current(s) != 0 {
-                s.play.playing = !s.play.playing
-                if s.play.playing && s.status.error { s.status = Notice {} }
+                set_playing(mut s, !s.play.playing)
             }
             else if !s.nav.help { open_item(mut s, false) }
         }
@@ -201,4 +200,38 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
     }
     move cmds
+}
+
+fn system_command(mut s: State, cmd: media.Command) {
+    if current(s) == 0 || !s.connection.connected { return }
+    match cmd {
+        .Play => set_playing(mut s, true)
+        .Pause => set_playing(mut s, false)
+        .Toggle => set_playing(mut s, !s.play.playing)
+        .Stop => {
+            s.play.playing = false
+            s.play.elapsed = 0.0
+            s.play.scrub = .None
+            s.play.command = .Stop
+        }
+        .Next => advance(mut s, 1)
+        .Previous => advance(mut s, -1)
+        .Seek(delta) => seek(mut s, s.play.elapsed + delta.to_f64() / 1000000.0)
+        .Position(target) => seek(mut s, target.to_f64() / 1000000.0)
+        .Shuffle(value) => if value != s.prefs.shuffle {
+            s.prefs.shuffle = value
+            reorder(mut s, current(s))
+        }
+        .Volume(value) => {
+            s.play.muted = false
+            s.prefs.volume = (std.num.clamp(value, 0.0, 1.0) * 100.0 + 0.5).to_i64()
+        }
+        .Like => if !s.lib.items[current(s)].liked { toggle_like(mut s, current(s)) }
+        _ => {}
+    }
+}
+
+fn set_playing(mut s: State, playing: bool) {
+    s.play.playing = playing
+    if playing && s.status.error { s.status = Notice {} }
 }
