@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+LIBRARIES = ("mpv", "subsonic", "media-controls")
 
 
 def workspace(tmp, libraries):
@@ -47,10 +48,10 @@ def workspace(tmp, libraries):
 
 
 args = sys.argv[1:]
-if not args or args[0] not in ("dev", "test", "mpv", "subsonic", "media-controls"):
+if not args or args[0] not in ("dev", "test", *LIBRARIES):
     sys.exit("Usage: just local [dev|test] [mpv|subsonic|media-controls] [arguments...]")
 action = args.pop(0) if args[0] in ("dev", "test") else "dev"
-libs = [args.pop(0)] if args and args[0] in ("mpv", "subsonic", "media-controls") else ["mpv", "subsonic", "media-controls"]
+libs = [args.pop(0)] if args and args[0] in LIBRARIES else LIBRARIES
 print(f"Local libraries: {', '.join(libs)}", flush=True)
 
 with tempfile.TemporaryDirectory(prefix="still-workspace-") as directory:

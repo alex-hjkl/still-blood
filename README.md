@@ -15,10 +15,29 @@ Inspired by [Still](https://github.com/alex-hjkl/still) and [Yazi](https://yazi-
 - **Multi-column Yazi-style browsing**: Browse Artists, Albums, Songs, Folders, and Liked songs across parent, current, and preview columns. Albums under an artist are sorted oldest first; tracks under an album are sorted by disc and track number; track selections show metadata and cover art in the preview pane.
 - **Instant local search**: Searches artists, albums, and songs across the entire indexed library as you type. Words can match the title and the artist in any order, such as `fenn blue hour`. Clearing the search restores your previous page and selection.
 - **Gapless playback & queue controls**: Streams authenticated tracks via `libmpv` with next-track prefetching, shuffle without restarting the current track, seek/scrubbing, volume slider, and mute.
+- **macOS Now Playing** shows the current title, artist, album, cover and timeline. Use Control Center, media keys or a headset to control playback while the app is in the background.
 - **Favorites synchronization**: Like or unlike tracks from lists, folders, or the player bar with live Subsonic `star`/`unstar` sync.
 - **Persistent sessions & Keychain storage**: Saves preferences (`settings.json`), per-account playback queue/position/navigation trail (`queue-<id>.json`), and optional login credentials in the macOS Keychain.
 - **Themes & responsive layout**: Dark and light palettes synced with native window chrome, plus compact and expanded sidebar modes.
 - **Demo mode**: Explore the full interface and playback controls offline with a generated 23-artist catalog (`--demo`).
+
+## System playback controls
+
+Start a track to activate [blood-media-controls](https://github.com/alex-hjkl/blood-media-controls).
+Browsing, restoring a saved queue and simulated demo playback leave the system controls alone.
+Pausing keeps the session available for resume. Stop, end of queue, playback failure,
+sign-out and quit release it. macOS decides which player receives hardware commands
+and which controls appear. If the system service is unavailable, the app keeps playing.
+
+Play, pause, skip and previous follow the player bar. Previous restarts the
+current track after three seconds. Seekable tracks support scrubbing and interval
+skips. Shuffle and Like work where the system offers them. Like adds a favorite
+and never removes one.
+
+Track details and artwork may appear on the lock screen. Still Blood shares
+display metadata and a re-encoded cover, with no server, file or stream URLs
+from your library. The cover lives in a private temporary directory until the
+cover changes or the session closes. A forced exit can leave a temporary image behind.
 
 ## Install
 

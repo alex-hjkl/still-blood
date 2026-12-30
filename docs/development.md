@@ -23,14 +23,29 @@ Mock sessions use a random loopback port, dummy credentials and a memory-only
 credential store. They bypass saved sessions. Closing the app ends the server.
 For a quick playback check, start a track, seek, toggle its heart and refresh.
 
+## System media checks
+
+Run `just media-smoke` on macOS to briefly use the native command and Now Playing
+centers. This checks acquisition failure, retry timing, pause, seeking, stop and
+reacquisition. Ordinary test runs leave the desktop session alone.
+
+Use `just mock` to exercise real libmpv playback with silent loopback audio.
+Start the first song and compare its title, cover and progress with Control Center.
+Hide the window, pause, scrub, resume and skip twice quickly. Seek near the end
+and check that the next song starts at zero. Check the last song disables Next,
+then let it finish and confirm the session clears. Repeat with an audible stream
+for headset and hardware keys. Start a second player while Still Blood is paused
+to check system routing. Silent apps may receive different treatment from macOS.
+
 ## Working with local libraries
 
 | Command | Sources |
 | --- | --- |
-| `just local dev --demo` | Both siblings |
+| `just local dev --demo` | All three direct siblings |
 | `just local mpv --demo` | Only ../blood-mpv, pinned Subsonic |
 | `just local subsonic --mock` | Only ../blood-subsonic, pinned mpv |
-| `just local test` | App tests against both siblings |
+| `just local media-controls --mock` | Only ../blood-media-controls, with its pinned blood-bus |
+| `just local test` | App tests against all three direct siblings |
 | `just local test mpv --tag playback` | Playback tests against local mpv |
 
 Each command takes a fresh snapshot of saved files and builds a temporary
@@ -61,6 +76,7 @@ downloaded archive in Blood's package cache.
 - [`src/view.blood`](../src/view.blood) & [`src/shell.blood`](../src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
 - [`src/server.blood`](../src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Page requests are retried twice after brief failures. Late cover and favorite responses are scoped to their login session. Quitting waits up to two seconds for a pending favorite and cancels everything else.
 - [`src/runtime.blood`](../src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
+- [`src/media.blood`](../src/media.blood) — Main-thread system session, timeline updates, command polling and temporary artwork. Each replacement gets a fresh ID so the adapter can drop queued seeks for earlier tracks.
 - [`src/audio.blood`](../src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
 - [`src/session.blood`](../src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
 - [`src/cache.blood`](../src/cache.blood) — Local library metadata cache for remembered connections.
