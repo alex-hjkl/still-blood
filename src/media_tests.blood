@@ -65,3 +65,25 @@ test "Now Playing only exposes display metadata and publishes discontinuities wi
     ended(mut s)
     assert !s.play.playing && s.play.elapsed == 0.0
 }
+
+@tag("integration")
+test "system artwork is private, reused for the same cover and removed on replacement" {
+    provide { std.sys.Host, std.os.Libc, std.Log.Null } {
+        let s = demo_state()
+        play_first(mut s)
+        let id = current(s)
+        s.lib.items[id].cover = "opaque/secret?token"
+        let _ = s.art.thumbnails.insert("opaque/secret?token", [1u8, 2u8])
+        let art = SystemArtwork {}
+        defer clear_artwork(mut art)
+        let url = system_artwork(mut art, s)
+        assert url.starts_with("file:///") && !url.contains("secret")
+        assert artwork_url("/tmp/a b/#1") == "file:///tmp/a%20b/%231"
+        assert std.sys.Fs.exists("${art.directory}/cover.jpg")?
+        assert url == system_artwork(mut art, s)
+        let old = art.directory.clone()
+        s.lib.items[id].cover = "missing"
+        assert system_artwork(mut art, s).is_empty()
+        assert !std.sys.Fs.exists(old)?
+    }
+}

@@ -28,6 +28,7 @@ enum AudioCommand { None, Stop, Load, Seek }
 enum ConnectionCommand { None, Connect, Forget, Like }
 
 struct ArtworkCache {
+    thumbnails: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
     retry: Map<str, u64> = Map.new<str, u64>()
     covers: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
     fetching: str = ""

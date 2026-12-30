@@ -50,9 +50,9 @@ test "worker scans library, likes track and decodes cover art over loopback" {
             let _ = requests.send(.Cover(move api, 9, "cov1"))
             let cover_msg = replies.recv() catch { std.sync.ChannelClosed { .. } => { assert false; return } }
             match move cover_msg {
-                .Cover { session: 9, id, bitmap } => {
+                .Cover { session: 9, id, bitmap, jpeg } => {
                     assert id == "cov1"
-                    assert bitmap is .Some
+                    assert bitmap is .Some && decode_artwork(jpeg) is .Some
                 }
                 _ => assert false
             }

@@ -15,7 +15,7 @@ enum Job {
 
 enum Update {
     Loaded { lib: Library, cached: bool }
-    Cover { session: u64, id: str, bitmap: Option<image.Image> }
+    Cover { session: u64, id: str, bitmap: Option<image.Image>, jpeg: Vec<u8> }
     Failed(str)
     Liked { session: u64, id: str, value: bool, ok: bool }
     Progress(u64)
@@ -171,7 +171,13 @@ fn worker(requests: std.sync.Channel<Job>, replies: std.sync.Channel<Update>)
                         .None
                     }
                 }
-                let _ = replies.send(.Cover { session, id: move id, bitmap: move bitmap })
+                // Strip embedded metadata and never give native loaders a server-supplied file.
+                let jpeg: Vec<u8> = if bitmap is .Some(img) {
+                    image.jpeg_encode_420(img, 90) catch {
+                        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => []
+                    }
+                } else { [] }
+                let _ = replies.send(.Cover { session, id: move id, bitmap: move bitmap, jpeg: move jpeg })
             }
             .Like { session, api, id, value } => {
                 let ok = try {

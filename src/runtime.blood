@@ -88,7 +88,7 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
         let .Ok { value } = replies.try_recv() else { break }
         changed = true
         match move value {
-            .Cover { session, id, bitmap } => {
+            .Cover { session, id, bitmap, jpeg } => {
                 if session != s.connection.session { continue }
                 s.art.fetching = ""
                 if !s.connection.connected { continue }
@@ -101,9 +101,12 @@ fn receive_updates(mut s: State, mut sh: ui.Window, replies: std.sync.Channel<Up
                     let _ = s.art.retry.insert(move id, std.sys.Clock.now() + COVER_RETRY)
                 } else {
                     if s.art.covers.len() >= 12 {
-                        if s.art.covers.shift_remove(stale_cover(s)) is .Some(img) && !img.is_none() { sh.release_image(img) }
+                        let stale = stale_cover(s)
+                        let _ = s.art.thumbnails.remove(stale)
+                        if s.art.covers.shift_remove(stale) is .Some(img) && !img.is_none() { sh.release_image(img) }
                     }
                     let _ = s.art.retry.remove(id)
+                    if !jpeg.is_empty() { let _ = s.art.thumbnails.insert(id.clone(), move jpeg) }
                     let _ = s.art.covers.insert(move id, img)
                 }
             }

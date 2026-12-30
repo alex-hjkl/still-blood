@@ -76,7 +76,7 @@ test "connection commands sign in, send a like and forget the account" {
         assert s.connection.connected && !s.connection.loading && vault_load().is_some()
 
         for i in 0..12 { let _ = s.art.covers.insert("cached-$i", ui.ImageId.none()) }
-        let _ = replies.send(.Cover { session: s.connection.session, id: "missing", bitmap: .None })
+        let _ = replies.send(.Cover { session: s.connection.session, id: "missing", bitmap: .None, jpeg: [] })
         assert synchronize(mut s, mut sh, queues)
         assert s.art.covers.len() == 12 && s.art.retry.contains("missing")
 

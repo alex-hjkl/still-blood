@@ -145,6 +145,7 @@ fn window(mut s: State, queues: Queues) -> u8
         }
     }
     close_system(move session)
+    clear_artwork(mut last.art)
     save(s) catch {
         err => {
             let detail = "$err"
