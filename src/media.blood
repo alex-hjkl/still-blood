@@ -14,6 +14,7 @@ fn close_system(move session: SystemPlayer) needs { media.Native, std.sys.Net, s
 struct MediaStatus {
     revision: u64
     generation: u64
+    buffering: bool
     playing: bool
     shuffle: bool
     volume: i64
@@ -26,6 +27,7 @@ struct MediaStatus {
 
 struct Publication {
     art: SystemArtwork = SystemArtwork {}
+    snapshot: media.State = media.State {}
     received: bool = false
     status: Option<MediaStatus> = .None
     at: u64 = 0
@@ -36,7 +38,8 @@ struct Publication {
 fn media_status(s: State, deck: Deck) -> MediaStatus {
     let item = s.lib.items[current(s)]
     MediaStatus {
-        generation: s.play.generation, revision: s.play.revision, playing: s.play.playing && !deck.buffering, shuffle: s.prefs.shuffle,
+        generation: s.play.generation, revision: s.play.revision, playing: s.play.playing,
+        buffering: deck.buffering, shuffle: s.prefs.shuffle,
         volume: if s.play.muted { 0 } else { s.prefs.volume },
         next: s.play.cursor + 1 < s.play.order.len(),
         like: !item.liked && !s.connection.loading && s.connection.pending.is_empty(),
@@ -52,26 +55,34 @@ fn media_text(value: str) -> str {
     value.clone()
 }
 
-fn media_state(s: State, status: MediaStatus, move artwork: str) -> media.State {
+fn media_track(s: State, status: MediaStatus) -> media.Track {
     let song = s.lib.items[current(s)]
-    let duration = if status.duration <= 9007199254.0 { (status.duration * 1000000.0).to_i64() } else { 0 }
-    let limit = if duration == 0 { 9007199254740991i64 } else { duration }
-    media.State {
-        track: .Some(media.Track {
-            id: status.generation, title: media_text(song.title), artist: media_text(song.artist),
-            album: media_text(song.album), duration_us: duration, artwork_url: move artwork
-        }),
-        playback: if status.playing { .Playing } else { .Paused },
-        position_us: std.num.clamp(s.play.elapsed * 1000000.0, 0.0, limit.to_f64()).to_i64(),
-        actions: media.Actions { previous: true, next: status.next, seek: status.seekable, shuffle: true,
-            volume: true, like: status.like },
-        volume: status.volume.to_f64() / 100.0, shuffle: status.shuffle
+    media.Track {
+        id: status.generation, title: media_text(song.title), artist: media_text(song.artist),
+        album: media_text(song.album),
+        duration_us: if status.duration <= 9007199254.0 { (status.duration * 1000000.0).to_i64() } else { 0 }
     }
+}
+
+fn update_snapshot(mut snapshot: media.State, status: MediaStatus, elapsed: f64) {
+    let limit = if snapshot.track is .Some(t) && t.duration_us > 0 { t.duration_us } else { 9007199254740991i64 }
+    snapshot.playback = if status.playing { .Playing } else { .Paused }
+    set_buffering(mut snapshot, status.buffering)
+    snapshot.position_us = std.num.clamp(elapsed * 1000000.0, 0.0, limit.to_f64()).to_i64()
+    snapshot.actions = media.Actions { previous: true, next: status.next, seek: status.seekable,
+        shuffle: true, volume: true, like: status.like }
+    snapshot.volume = status.volume.to_f64() / 100.0
+    snapshot.shuffle = status.shuffle
+}
+
+fn same_metadata(old: Option<MediaStatus>, status: MediaStatus) -> bool {
+    old is .Some(prev) && prev.generation == status.generation && prev.revision == status.revision &&
+        prev.artwork == status.artwork && prev.duration == status.duration
 }
 
 fn needs_publication(last: Publication, status: MediaStatus, elapsed: f64, now: u64) -> bool {
     if last.status != .Some(status) { return true }
-    if !status.playing { return elapsed != last.elapsed }
+    if !status.playing || status.buffering { return elapsed != last.elapsed }
     let expected = last.elapsed + (now - last.at).to_f64() / 1000000000.0
     (expected - elapsed).abs() >= 1.0
 }
@@ -87,11 +98,22 @@ fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, 
         return .Idle
     }
     let status = media_status(s, transport.deck)
-    let publish = seeked || needs_publication(last, status, s.play.elapsed, now)
+    if session is .Idle && (!transport.deck.loaded || now < last.retry || !status.playing || status.buffering) {
+        return move session
+    }
+    let retry_art = last.art.retry != 0 && now >= last.art.retry
+    let publish = seeked || retry_art || needs_publication(last, status, s.play.elapsed, now)
+    if publish {
+        if retry_art || !same_metadata(last.status, status) {
+            let track = media_track(s, status)
+            attach_artwork(mut last.art, s, mut track, now)
+            last.snapshot.track = .Some(move track)
+        }
+        update_snapshot(mut last.snapshot, status, s.play.elapsed)
+    }
     let controls = match move session {
         .Idle => {
-            if !transport.deck.loaded || now < last.retry || !status.playing { return .Idle }
-            media.open(media.Config { id: "still_blood", identity: "Still Blood" }, media_state(s, status, system_artwork(mut last.art, s))) catch {
+            media.open(media.Config { id: "still_blood", identity: "Still Blood" }, last.snapshot) catch {
                 _ => {
                     std.Log.warn("System media controls unavailable", [])
                     media_retry(mut last, now)
@@ -101,7 +123,7 @@ fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, 
         }
         .Live(c) => {
             if publish {
-                c.publish(media_state(s, status, system_artwork(mut last.art, s)), if seeked { .Seeked } else { .Normal }) catch {
+                c.publish(last.snapshot, if seeked { .Seeked } else { .Normal }) catch {
                     _ => {
                         std.Log.warn("System media publication failed", [])
                         media.Controls.close(move c)
@@ -135,46 +157,4 @@ fn system_step(mut s: State, move session: SystemPlayer, mut last: Publication, 
 fn media_retry(mut last: Publication, now: u64) needs { std.sys.Fs, std.Log } {
     clear_artwork(mut last.art)
     last = Publication { retry: now + std.time.seconds(30).ns.to_u64() }
-}
-
-struct SystemArtwork {
-    directory: str = ""
-    key: str = ""
-    url: str = ""
-}
-
-fn clear_artwork(mut art: SystemArtwork) needs { std.sys.Fs, std.Log } {
-    if art.directory.is_empty() { return }
-    std.sys.Fs.remove_tree(art.directory) catch {
-        std.sys.IoError => std.Log.warn("Could not remove temporary artwork", [])
-    }
-    art = SystemArtwork {}
-}
-
-fn artwork_url(path: str) -> str {
-    let url = "file://"
-    for part in path.split("/") {
-        if part.is_empty() { continue }
-        url.push("/")
-        std.url.encode_component(mut url, part)
-    }
-    move url
-}
-
-fn system_artwork(mut art: SystemArtwork, s: State) -> str
-    needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.Log } {
-    let key = s.lib.items[current(s)].cover
-    if key == art.key { return art.url.clone() }
-    clear_artwork(mut art)
-    let .Some(bytes) = s.art.thumbnails.lookup(key) else { return "" }
-    // Exclusive 0700 directory, unique per image because native players cache URLs.
-    let dir = std.os.temp_dir(std.sys.temp_dir(), "still-art") catch { std.os.Errno => return "" }
-    art.directory = move dir
-    let path = "${art.directory}/cover.jpg"
-    std.sys.Fs.write(path, bytes) catch {
-        std.sys.IoError => { clear_artwork(mut art); return "" }
-    }
-    art.key = key.clone()
-    art.url = artwork_url(path)
-    art.url.clone()
 }

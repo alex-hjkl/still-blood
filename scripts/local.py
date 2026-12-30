@@ -27,6 +27,9 @@ def workspace(tmp, libraries):
         shutil.copy2(source / "package.blood", dest)
         if name == "media-controls":
             package = dest / "package.blood"
+            if "artwork_bytes:" in (source / "src/media.blood").read_text():
+                for adapter in (ROOT / "scripts/media").glob("*.blood"):
+                    shutil.copy2(adapter, app / "src")
             grants = re.sub(r' Grant \{ via: \["media", "bus"\].*\n', '', grants)
             package.write_text(package.read_text().replace(pin, ""))
             shutil.copytree(source / "native", dest / "native")
