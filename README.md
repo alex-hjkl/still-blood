@@ -39,7 +39,7 @@ The app is not notarized, so macOS blocks the first launch. Open **System Settin
 - `libmpv` (`brew install mpv`) and Python 3 for the bundle build
 - Network access on the first build. Blood downloads the packages and a checksummed AWS-LC archive, which is linked statically for library requests over HTTPS
 
-The manifest and lockfile pin exact Git revisions of blood-mpv 0.4.1 and blood-subsonic 0.5.1. No sibling checkouts are required.
+The manifest and lockfile pin exact Git revisions of blood-mpv 0.4.2 and blood-subsonic 0.5.2. No sibling checkouts are required.
 
 ## Build and Run
 
