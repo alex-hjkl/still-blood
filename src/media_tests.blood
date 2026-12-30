@@ -197,3 +197,20 @@ test "interleaved system, player and refresh events keep identity, pause and tim
         state.validate()?
     }
 }
+
+@tag("unit")
+test "Now Playing embeds the cover, skips oversized images and keeps play intent during a stall" {
+    let s = demo_state()
+    play_first(mut s)
+    let id = current(s)
+    s.lib.items[id].cover = "secret"
+    let _ = s.art.thumbnails.insert("secret", [255u8, 216u8, 255u8, 0u8])
+    let status = media_status(s, Deck { buffering: true })
+    let state = media.State { track: .Some(media_track(s, status)) }
+    update_snapshot(mut state, status, s.play.elapsed)
+    state.validate()?
+    assert state.buffering && state.playback == .Playing
+    assert state.track is .Some(t) && t.artwork_bytes.len() == 4 && t.artwork_url == ""
+    let _ = s.art.thumbnails.insert("secret", Vec.filled(524289, 255u8))
+    assert media_track(s, status).artwork_bytes.is_empty()
+}

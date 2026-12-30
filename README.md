@@ -36,8 +36,8 @@ and never removes one.
 
 Track details and artwork may appear on the lock screen. Still Blood shares
 display metadata and a re-encoded cover, with no server, file or stream URLs
-from your library. The cover lives in a private temporary directory until the
-cover changes or the session closes. A forced exit can leave a temporary image behind.
+from your library. The cover is passed in memory and never written to disk for
+system controls.
 
 ## Install
 
@@ -58,7 +58,7 @@ The app is not notarized, so macOS blocks the first launch. Open **System Settin
 - `libmpv` (`brew install mpv`) and Python 3 for the bundle build
 - Network access on the first build. Blood downloads the packages and a checksummed AWS-LC archive, which is linked statically for library requests over HTTPS
 
-The manifest and lockfile pin exact Git revisions of blood-media-controls 0.1.0, blood-mpv 0.4.2 and blood-subsonic 0.5.2. No sibling checkouts are required.
+The manifest and lockfile pin exact Git revisions of blood-media-controls 0.2.0, blood-mpv 0.4.2 and blood-subsonic 0.5.2. No sibling checkouts are required.
 
 ## Build and Run
 

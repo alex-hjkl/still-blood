@@ -6,7 +6,7 @@ Package {
  caps: [.Env, .Stdio, .Clock, .Fs, .Net, .Process, .Random, .Scheduler]
  ffi: Ffi {}
  deps: [
- Dep { name: "media", source: .Git { url: "https://github.com/alex-hjkl/blood-media-controls.git", rev: "ac4e357609b61d48423c95833bd301329871faa2" }, caps: [.Net, .Clock, .Env, .Fs, .Random], allow_ffi: true }
+ Dep { name: "media", source: .Git { url: "https://github.com/alex-hjkl/blood-media-controls.git", rev: "628b5d61be931cdbd221636ba5d81400a41432e1" }, caps: [.Net, .Clock, .Env, .Fs, .Random], allow_ffi: true }
  Dep { name: "fuzzy", source: .Blood }
  Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
  Dep { name: "image", source: .Blood }

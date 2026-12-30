@@ -84,9 +84,9 @@ Lock {
     LockedDep {
       name: "media"
       url: "https://github.com/alex-hjkl/blood-media-controls.git"
-      version: "0.1.0"
-      commit: "ac4e357609b61d48423c95833bd301329871faa2"
-      hash: "blake3:1d0e93a4d002b37c6918f2bee35f40edb741320b1f2d4c466de44590a05b7c2c"
+      version: "0.2.0"
+      commit: "628b5d61be931cdbd221636ba5d81400a41432e1"
+      hash: "blake3:2d655d5ce1c1ebce39910cf6e5d0b34e87f8e7fad481dc9a9463fbdb510d6e5d"
       deps: ["bus"]
       caps: [.Clock, .Env, .Fs, .Net, .Random]
       allow_ffi: true
