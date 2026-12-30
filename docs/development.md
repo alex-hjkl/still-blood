@@ -29,6 +29,13 @@ Run `just media-smoke` on macOS to briefly use the native command and Now Playin
 centers. This checks acquisition failure, retry timing, pause, seeking, stop and
 reacquisition. Ordinary test runs leave the desktop session alone.
 
+Run `just media-integration` to drive silent libmpv playback over loopback with
+all sibling libraries. A test build of the macOS adapter puts commands in its
+real inbox and checks Apple's Now Playing values for artwork, pause, seeking,
+rapid skips, a stale seek, gapless advance and teardown. The wrapper lives in
+`scripts/probe` and only enters a temporary workspace. It starts after macOS
+routing, so physical keys and headsets still need the manual checks below.
+
 Use `just mock` to exercise real libmpv playback with silent loopback audio.
 Start the first song and compare its title, cover and progress with Control Center.
 Hide the window, pause, scrub, resume and skip twice quickly. Seek near the end
@@ -49,7 +56,9 @@ to check system routing. Silent apps may receive different treatment from macOS.
 | `just local test mpv --tag playback` | Playback tests against local mpv |
 
 Each command takes a fresh snapshot of saved files and builds a temporary
-Blood workspace with `.Path` dependencies. Rerun after edits. The original
+Blood workspace with `.Path` dependencies. When the local media package supports
+embedded artwork, `scripts/media` replaces the file-based adapter used with the
+published pin. Rerun after edits. The original
 manifests and locks stay intact. Run library tests in their own checkouts.
 
 ## Checks and upgrades
@@ -76,7 +85,8 @@ downloaded archive in Blood's package cache.
 - [`src/view.blood`](../src/view.blood) & [`src/shell.blood`](../src/shell.blood) — Declarative native UI using Blood's `ui` package (sidebar, 3-column browser, track details, cover art, header, login form, help overlay, and player bar).
 - [`src/server.blood`](../src/server.blood) — Separate workers for library scans, cover art and favorites. The song cursor requests 500 rows at a time and advances even when every row is filtered out. Page requests are retried twice after brief failures. Late cover and favorite responses are scoped to their login session. Quitting waits up to two seconds for a pending favorite and cancels everything else.
 - [`src/runtime.blood`](../src/runtime.blood) — Channel synchronization, debounced cover art cache with retries, and `libmpv` transport state machine.
-- [`src/media.blood`](../src/media.blood) — Main-thread system session, timeline updates, command polling and temporary artwork. Each replacement gets a fresh ID so the adapter can drop queued seeks for earlier tracks.
+- [`src/media.blood`](../src/media.blood) — Main-thread system session, timeline updates and command polling. Each replacement gets a fresh ID so the adapter can drop queued seeks for earlier tracks.
+- [`src/media_adapter.blood`](../src/media_adapter.blood) — Temporary-file artwork and buffering for the pinned URL-only media package. Once a release with `artwork_bytes` is pinned, replace it and its test with the versions in `scripts/media` and drop the swap in `scripts/local.py`.
 - [`src/audio.blood`](../src/audio.blood) — Gapless playback adapter over `blood-mpv` (per-entry offsets, native playlist identities and position events).
 - [`src/session.blood`](../src/session.blood) — Atomic JSON persistence for settings and per-account playback sessions.
 - [`src/cache.blood`](../src/cache.blood) — Local library metadata cache for remembered connections.

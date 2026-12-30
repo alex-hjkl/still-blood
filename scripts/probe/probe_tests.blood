@@ -1,0 +1,46 @@
+namespace still
+
+@tag("probe")
+test "macOS inbox drives loopback playback and clears Now Playing on stop" {
+    provide { std.sys.Host, std.os.Libc, media.Native, mpv.Native, std.tasks.PoolTasks, std.Log.Null } {
+        let ready = std.sync.Channel.new<http.ServerHandle>(1u64)
+        defer {
+            let drained = std.sync.Channel.into_vec<http.ServerHandle>(move ready)
+            for h in move drained { h.release() }
+        }
+        scope {
+            let server = fork { run_mock_server(ready, .Normal) }
+            defer std.tasks.Task.cancel(move server)
+            let handle = ready.recv()?
+            defer { handle.shutdown(); handle.release() }
+            let s = State { connection: Connection { connected: true } }
+            s.connection.api = .Some(client(Account { url: "http://127.0.0.1:${handle.port()}", user: "demo", password: "demo" })?)
+            for i in 1..5 {
+                add_song(mut s.lib, subsonic.SongSummary { id: "$i", title: "Probe $i", duration: .Some(30), cover_art: .Some("cover") })
+            }
+            finish(mut s.lib)
+            let png = std.enc.base64_decode_vec("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", .Standard)?
+            let _ = s.art.thumbnails.insert("cover", move png)
+            section(mut s, SONGS)
+            open_item(mut s, false)
+            let player = mpv.Player.open(mpv.Config { paused: true, audio_output: .Some("null") })?
+            defer mpv.Player.close(move player)
+            player.observe_playback(1, .Position)?
+            let transport = Transport {}
+            let last = Publication {}
+            let session = SystemPlayer.Idle
+            let stopped = false
+            for _ in 0..500 {
+                let seek = s.play.command == .Seek
+                stopped = s.play.command == .Stop
+                let _ = playback(mut s, mut transport, mut player, std.sys.Clock.now(), 10) catch {
+                    _ => { assert false; break }
+                }
+                session = system_step(mut s, move session, mut last, transport, seek && s.play.command == .None, std.sys.Clock.now())
+                if stopped { break }
+            }
+            assert stopped && session is .Idle && transport.mode == .Empty
+            close_system(move session)
+        }
+    }
+}

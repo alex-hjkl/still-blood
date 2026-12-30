@@ -131,3 +131,9 @@ release-local version:
 [group('verify')]
 media-smoke:
     STILL_MEDIA_SMOKE=1 BLOOD_NO_VERDICT_CACHE=1 blood test --tag media --show-output
+
+# Drive silent libmpv playback through the sibling macOS adapter's real inbox.
+[macos]
+[group('verify')]
+media-integration:
+    BLOOD_NO_VERDICT_CACHE=1 python3 scripts/local.py probe

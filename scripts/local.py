@@ -51,17 +51,26 @@ def workspace(tmp, libraries):
 
 
 args = sys.argv[1:]
-if not args or args[0] not in ("dev", "test", *LIBRARIES):
+if not args or args[0] not in ("dev", "test", "probe", *LIBRARIES):
     sys.exit("Usage: just local [dev|test] [mpv|subsonic|media-controls] [arguments...]")
-action = args.pop(0) if args[0] in ("dev", "test") else "dev"
-libs = [args.pop(0)] if args and args[0] in LIBRARIES else LIBRARIES
+action = args.pop(0) if args[0] in ("dev", "test", "probe") else "dev"
+if action == "probe" and args:
+    sys.exit("The native probe takes no arguments")
+libs = [args.pop(0)] if action != "probe" and args and args[0] in LIBRARIES else LIBRARIES
 print(f"Local libraries: {', '.join(libs)}", flush=True)
 
 with tempfile.TemporaryDirectory(prefix="still-workspace-") as directory:
     tmp = Path(directory)
     workspace(tmp, libs)
     subprocess.run(["blood", "pkg", "lock"], cwd=tmp, check=True)
-    if action == "test":
+    if action == "probe":
+        native = tmp / "media-controls/native"
+        (native / "apple.m").rename(native / "adapter.inc")
+        shutil.copy2(ROOT / "scripts/probe/apple.m", native)
+        shutil.copy2(ROOT / "scripts/probe/probe_tests.blood", tmp / "still/src")
+        args = ["blood", "test", "--tag", "probe", "--timeout", "20", "--show-output"]
+        cwd = tmp
+    elif action == "test":
         subprocess.run(["blood", "check"], cwd=tmp, check=True)
         args = ["blood", "test", "--timeout", "30", *args]
         cwd = tmp
