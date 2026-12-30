@@ -1,4 +1,4 @@
-"""Run Still against working copies, without editing any of the three checkouts."""
+"""Run Still against working copies, without editing the checkouts."""
 from pathlib import Path
 import json
 import re
@@ -24,7 +24,12 @@ def workspace(tmp, libraries):
         dest = tmp / name
         dest.mkdir()
         shutil.copy2(source / "package.blood", dest)
-        if name == "mpv":
+        if name == "media-controls":
+            package = dest / "package.blood"
+            grants = re.sub(r' Grant \{ via: \["media", "bus"\].*\n', '', grants)
+            package.write_text(package.read_text().replace(pin, ""))
+            shutil.copytree(source / "native", dest / "native")
+        if name in ("mpv", "media-controls"):
             shutil.copytree(source / "src", dest / "src", ignore=shutil.ignore_patterns("*_tests.blood"))
         else:
             for path in source.glob("*.blood"):
@@ -42,10 +47,10 @@ def workspace(tmp, libraries):
 
 
 args = sys.argv[1:]
-if not args or args[0] not in ("dev", "test", "mpv", "subsonic"):
-    sys.exit("Usage: just local [dev|test] [mpv|subsonic] [arguments...]")
+if not args or args[0] not in ("dev", "test", "mpv", "subsonic", "media-controls"):
+    sys.exit("Usage: just local [dev|test] [mpv|subsonic|media-controls] [arguments...]")
 action = args.pop(0) if args[0] in ("dev", "test") else "dev"
-libs = [args.pop(0)] if args and args[0] in ("mpv", "subsonic") else ["mpv", "subsonic"]
+libs = [args.pop(0)] if args and args[0] in ("mpv", "subsonic", "media-controls") else ["mpv", "subsonic", "media-controls"]
 print(f"Local libraries: {', '.join(libs)}", flush=True)
 
 with tempfile.TemporaryDirectory(prefix="still-workspace-") as directory:

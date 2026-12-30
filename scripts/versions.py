@@ -7,14 +7,15 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBS = ("mpv", "subsonic")
+LIBS = ("mpv", "subsonic", "media-controls")
 FILES = ("package.blood", "package.lock", "README.md")
 
 
 def check(root):
     manifest, lock, readme = [(root / f).read_text() for f in FILES]
     for name in LIBS:
-        block = next(b for b in lock.split("LockedDep {") if f'name: "{name}"' in b)
+        package = "media" if name == "media-controls" else name
+        block = next(b for b in lock.split("LockedDep {") if f'name: "{package}"' in b)
         version = re.search(r'version: "([^"]+)"', block)[1]
         sha = re.search(r'commit: "([a-f0-9]{40})"', block)[1]
         if f'blood-{name}.git", rev: "{sha}"' not in manifest or f"blood-{name} {version}" not in readme:

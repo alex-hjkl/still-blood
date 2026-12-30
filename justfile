@@ -45,7 +45,7 @@ demo count="":
 mock mode="normal":
     blood run --dev -- --mock "$1"
 
-# Run dev or test with sibling sources. Optionally select mpv or subsonic.
+# Run dev or test with sibling sources. Optionally select mpv, subsonic or media-controls.
 [group('run')]
 local +args:
     python3 scripts/local.py "$@"

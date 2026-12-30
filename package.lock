@@ -9,6 +9,16 @@ Lock {
       path: "pkg/abi"
     }
     LockedDep {
+      name: "bus"
+      url: "https://github.com/alex-hjkl/blood-bus.git"
+      version: "0.7.0"
+      ref: "refs/tags/v0.7.0"
+      commit: "338812b07c0b697a890ab939c7953f8d2eea2005"
+      hash: "blake3:b99854a06be3aca701ba67f6d0839cced0ff00ad5057ed19ebb06c9a44223d17"
+      caps: [.Clock, .Env, .Fs, .Net, .Random]
+      allow_ffi: true
+    }
+    LockedDep {
       name: "color"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -70,6 +80,16 @@ Lock {
       hash: "blake3:1c14b6fd39f6af9fd9d6832941223986b6d08e2efcdc57af213548b08b47c1ee"
       path: "pkg/log"
       caps: [.Clock, .Env, .Fs, .Stdio]
+    }
+    LockedDep {
+      name: "media"
+      url: "https://github.com/alex-hjkl/blood-media-controls.git"
+      version: "0.1.0"
+      commit: "ac4e357609b61d48423c95833bd301329871faa2"
+      hash: "blake3:1d0e93a4d002b37c6918f2bee35f40edb741320b1f2d4c466de44590a05b7c2c"
+      deps: ["bus"]
+      caps: [.Clock, .Env, .Fs, .Net, .Random]
+      allow_ffi: true
     }
     LockedDep {
       name: "motion"
