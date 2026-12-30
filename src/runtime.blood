@@ -167,6 +167,7 @@ fn install_library(mut s: State, move lib: Library, saved: Session) {
     if current(s) == 0 || s.lib.items[current(s)].id != saved.current {
         s.play.playing = false
         s.play.command = .Stop
+        s.play.duration = 0.0
         s.play.prepare = false
         s.play.scrub = .None
     } else if s.connection.connected { s.play.prepare = true }
@@ -218,7 +219,7 @@ fn ended(mut s: State) {
     else { s.play.playing = false; s.play.elapsed = 0.0 }
 }
 
-fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) -> bool
+fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64, wait_ms: u32 = 0) -> bool
     needs { mpv.Native, std.sys.Random } fails { mpv.Error, subsonic.Error } {
     if s.play.command == .Stop {
         s.play.command = .None
@@ -248,7 +249,14 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
         return true
     }
     if t.mode == .Empty { return false }
-    let event = audio_poll(mut t.deck, mut player, 0)?
+    let loaded = t.deck.loaded
+    let event = audio_poll(mut t.deck, mut player, wait_ms)?
+    if !loaded && t.deck.loaded && event == .Idle {
+        let duration = player.duration() catch { mpv.Error.NativeFailure { .. } => .None, _ => ? }
+        if duration is .Some(seconds) && seconds > 0.0 && seconds <= 9007199254.0 {
+            s.play.duration = seconds
+        }
+    }
     if event == .Failed {
         s.status = problem("Playback failed. Press Space to retry.")
         s.play.playing = false
@@ -270,18 +278,18 @@ fn playback(mut s: State, mut t: Transport, mut player: mpv.Player, now: u64) ->
     let desired = if s.play.playing { PlayerMode.Playing } else { PlayerMode.Paused }
     if t.mode != desired { player.set_paused(!s.play.playing)?; t.mode = desired }
     if s.play.command == .Seek {
-        if !t.deck.loaded { return event != .Idle }
+        if !t.deck.loaded { return event != .Idle || loaded != t.deck.loaded }
         player.seek_to(s.play.elapsed)?
         t.deck.position = .None
         s.play.command = .None
         t.last = now
     }
     else if (tick && s.play.playing) || (desired == .Paused && t.deck.position.is_some()) {
-        let .Some(pos) = t.deck.position else { return event != .Idle }
+        let .Some(pos) = t.deck.position else { return event != .Idle || loaded != t.deck.loaded }
         s.play.elapsed = std.num.max(0.0, pos)
         t.deck.position = .None
         t.last = now
         return true
     }
-    event != .Idle
+    event != .Idle || loaded != t.deck.loaded
 }

@@ -92,7 +92,10 @@ test "system artwork is private, reused for the same cover and removed on replac
 test "native duration, seeking availability and buffering follow the current stream" {
     let s = demo_state()
     play_first(mut s)
-    let deck = Deck { loaded: true, seekable: true, duration: 7.25 }
+    let deck = Deck { loaded: true, seekable: true }
+    s.play.duration = 7.25
+    dispatch(mut s, .Scrub(0.5))
+    assert s.play.elapsed == 3.625
     s.play.elapsed = 8.0
     let snap = media_state(s, media_status(s, deck), "")
     snap.validate()?
@@ -101,4 +104,41 @@ test "native duration, seeking availability and buffering follow the current str
     deck.buffering = true
     assert !media_status(s, deck).playing && s.play.playing
     assert !media_status(s, Deck {}).seekable
+}
+
+// Opt in because the real centers can briefly appear on the user's desktop.
+@tag("media")
+test "macOS session backs off when busy, resumes on playback and releases on stop" {
+    provide { std.sys.Host, std.os.Libc, media.Native, std.Log.Null } {
+        if !(std.os.target() is .MacOs) || std.sys.Env.var("STILL_MEDIA_SMOKE") != .Some("1") { return }
+        let s = demo_state()
+        play_first(mut s)
+        let last = Publication {}
+        let t = Transport { mode: .Playing, deck: Deck { loaded: true, seekable: true } }
+        let cfg = media.Config { id: "other", identity: "Other" }
+        let other = media.open(move cfg)?
+        let session = system_step(mut s, .Idle, mut last, t, false, 1)
+        assert session is .Idle && last.retry > 1 && s.play.playing
+        media.Controls.close(move other)
+        let retry = last.retry
+        session = system_step(mut s, move session, mut last, t, false, retry - 1)
+        assert session is .Idle
+        session = system_step(mut s, move session, mut last, t, false, retry)
+        assert session is .Live
+        system_command(mut s, .Pause)
+        t.mode = .Paused
+        session = system_step(mut s, move session, mut last, t, false, retry + 1)
+        assert last.status is .Some(status) && !status.playing
+        system_command(mut s, .Position(5000000))
+        session = system_step(mut s, move session, mut last, t, true, retry + 2)
+        assert last.elapsed == 5.0
+        system_command(mut s, .Stop)
+        t.mode = .Empty
+        session = system_step(mut s, move session, mut last, t, false, retry + 3)
+        assert session is .Idle && last.status.is_none()
+        close_system(move session)
+        let released = media.open(media.Config { id: "released", identity: "Released" })?
+        media.Controls.close(move released)
+        std.sys.Stdio.eprintln("Verified native media session recovery and teardown")
+    }
 }

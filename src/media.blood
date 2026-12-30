@@ -40,7 +40,7 @@ fn media_status(s: State, deck: Deck) -> MediaStatus {
         next: s.play.cursor + 1 < s.play.order.len(),
         like: !item.liked && !s.connection.loading && s.connection.pending.is_empty(),
         seekable: deck.seekable,
-        duration: if deck.duration > 0.0 { deck.duration } else { item.seconds.to_f64() },
+        duration: track_duration(s),
         artwork: s.art.thumbnails.contains(item.cover)
     }
 }

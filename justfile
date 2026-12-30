@@ -125,3 +125,9 @@ release version:
 [group('release')]
 release-local version:
     bash scripts/release.sh local "$1"
+
+# Briefly publish test metadata through the macOS Now Playing center.
+[macos]
+[group('verify')]
+media-smoke:
+    STILL_MEDIA_SMOKE=1 BLOOD_NO_VERDICT_CACHE=1 blood test --tag media --show-output

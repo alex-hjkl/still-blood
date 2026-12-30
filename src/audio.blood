@@ -5,7 +5,6 @@ struct Deck {
     loaded: bool = false
     seekable: bool = false
     buffering: bool = false
-    duration: f64 = 0.0
     position: Option<f64> = .None
     queue: mpv.RollingQueue = mpv.RollingQueue.new()
 }
@@ -36,7 +35,6 @@ fn audio_poll(mut d: Deck, mut p: mpv.Player, wait_ms: u32) -> PlaybackEvent nee
                 .FileLoaded => {
                     d.loaded = true
                     d.seekable = p.seekable() catch { mpv.Error.NativeFailure { .. } => false, _ => ? }
-                    d.duration = p.duration()? ?? 0.0
                 }
                 .Value { token: 1, result: .Ok(.Real(seconds)) } if d.loaded => d.position = .Some(seconds)
                 .Value { token: 2, result: .Ok(.Flag(value)) } => d.buffering = value

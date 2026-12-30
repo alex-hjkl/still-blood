@@ -187,7 +187,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Scrub(fraction) => {
             s.play.scrub = .None
-            let duration = s.lib.items[current(s)].seconds.to_f64()
+            let duration = track_duration(s)
             if current(s) != 0 && duration > 0.0 { seek(mut s, std.num.clamp(fraction, 0.0, 1.0) * duration) }
         }
         .Url(value) => if !s.connection.loading { s.connection.login.url = move value }

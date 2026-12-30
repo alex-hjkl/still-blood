@@ -54,6 +54,7 @@ struct Playback {
     order: Vec<u64> = []
     cursor: u64 = 0
     playing: bool = false
+    duration: f64 = 0.0
     elapsed: f64 = 0.0
     scrub: Option<f64> = .None
     muted: bool = false
@@ -160,19 +161,24 @@ fn reorder(mut s: State, id: u64) {
     s.play.prepare = true
 }
 
+fn track_duration(s: State) -> f64 {
+    if s.play.duration > 0.0 { s.play.duration } else { s.lib.items[current(s)].seconds.to_f64() }
+}
+
 /// Some servers omit durations. Seeking stays possible, only without an upper bound.
-fn clamp_position(s: State, id: u64, seconds: f64) -> f64 {
-    let duration = s.lib.items[id].seconds.to_f64()
+fn clamp_position(s: State, seconds: f64) -> f64 {
+    let duration = track_duration(s)
     if duration > 0.0 { std.num.clamp(seconds, 0.0, duration) } else { std.num.max(0.0, seconds) }
 }
 
 fn seek(mut s: State, seconds: f64) {
-    s.play.elapsed = clamp_position(s, current(s), seconds)
+    s.play.elapsed = clamp_position(s, seconds)
     if s.play.command != .Load { s.play.command = .Seek }
 }
 
 fn start(mut s: State) {
     s.play.generation += 1
+    s.play.duration = 0.0
     s.play.elapsed = 0.0
     s.play.scrub = .None
     s.play.playing = true

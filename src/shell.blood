@@ -2,7 +2,7 @@ namespace still
 
 fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
     let id = current(s)
-    let duration = s.lib.items[id].seconds
+    let duration = track_duration(s)
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(18.0, 10.0) })
     v.row("player", ui.Box { h: .Fixed(82.0), align: .Center, gap: 9.0, style: bg }) { mut v =>
         let wide = s.prefs.width > 830.0
@@ -37,12 +37,12 @@ fn player_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
                 }
             }
             v.row("progress", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                let shown = if s.play.scrub is .Some(f) { f * duration.to_f64() } else { s.play.elapsed }
+                let shown = if s.play.scrub is .Some(f) { f * duration } else { s.play.elapsed }
                 v.text_box("left", time_text(shown.to_u64()), .Fixed(36.0), .Hug, font_right(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
-                let fraction = shown.to_f32() / std.num.max(1, duration).to_f32()
+                let fraction = shown.to_f32() / std.num.max(1.0, duration).to_f32()
                 let width = std.num.max(40.0, s.prefs.width - (if wide { 630.0 } else { 418.0 }))
                 meter(mut v, "seek", width, fraction, p, false)
-                v.text_box("right", time_text(duration), .Fixed(36.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
+                v.text_box("right", time_text(duration.to_u64()), .Fixed(36.0), .Hug, font_face(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO))
             }
         }
         control(mut v, "mute", if s.play.muted { "Unmute" } else { "Mute" }, if s.play.muted { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, if s.play.muted { p.pink } else { p.muted }, .Mute)
